@@ -1,0 +1,51 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+
+# --- Secretos: nunca en el repo ---
+.env
+.env.*
+!.env.example
+
+# --- Datos: publicamos resultados, no copias en bruto ---
+data/
+*.parquet
+*.csv
+*.xml
+
+# --- Terraform: el state contiene valores sensibles en claro ---
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# --- Empaquetado de Lambda ---
+*.zip
+
+# --- Editor y sistema ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Excepcion: los ficheros de ejemplo que usan los tests SI se versionan
+!tests/fixtures/**

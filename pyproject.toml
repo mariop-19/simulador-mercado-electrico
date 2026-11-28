@@ -1,0 +1,45 @@
+[project]
+name = "simulador-mercado-electrico"
+version = "0.1.0"
+description = "Simulador de trading de una batería virtual en el mercado diario español (MIBEL)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+dependencies = [
+    "httpx>=0.27",
+    "pandas>=2.2",
+    "pyarrow>=16.0",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.111", "uvicorn[standard]>=0.30"]
+dev = [
+    "pytest>=8.2",
+    "pytest-cov>=5.0",
+    "respx>=0.21",
+    "ruff>=0.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/simulador"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Ruff tambien formatea los bloques de codigo Python dentro de Markdown:
+# la documentacion no es codigo que deba cumplir el estilo del proyecto.
+extend-exclude = ["*.md", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "DTZ"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

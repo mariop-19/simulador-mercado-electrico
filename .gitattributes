@@ -1,0 +1,16 @@
+# Normaliza finales de linea: LF en el repo y en Linux (Lambda, CI, Docker)
+* text=auto eol=lf
+
+# Scripts que solo corren en Windows
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binarios: Git no los toca
+*.parquet binary
+*.png binary
+*.jpg binary
+*.zip binary
+
+# Los notebooks ensucian los diffs
+*.ipynb -diff
