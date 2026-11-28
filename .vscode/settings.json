@@ -1,0 +1,32 @@
+{
+  // El interprete del entorno virtual del proyecto, no el Python global
+  "python.defaultInterpreterPath": "${workspaceFolder}\.venv\Scripts\python.exe",
+
+  // Tests con pytest desde el panel de Testing
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": ["tests"],
+
+  // Ruff formatea y ordena imports al guardar: el mismo ruff que corre en CI
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
+  "ruff.importStrategy": "fromEnvironment",
+
+  // LF en todo, para que lo que escribes aqui sea lo que corre en Lambda
+  "files.eol": "\n",
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true,
+
+  // Ruido que no hace falta ver en el explorador
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.ruff_cache": true,
+    "**/*.egg-info": true
+  }
+}

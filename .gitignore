@@ -42,7 +42,12 @@ crash.log
 *.zip
 
 # --- Editor y sistema ---
-.vscode/
+# La configuracion compartida del proyecto SI se versiona;
+# lo personal de cada maquina, no.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
 .idea/
 Thumbs.db
 desktop.ini

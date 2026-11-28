@@ -247,10 +247,10 @@ El proyecto cubre buena parte del temario de la certificación AWS Solutions Arc
 
 Esta semana cierras la fase 0 y haces tu primera llamada a una API real. Nada de cloud todavía.
 
-- [ ] Pedir el token de ESIOS a REE (desde api.esios.ree.es o escribiendo a consultasios@ree.es)
+- [X] Pedir el token de ESIOS a REE (desde api.esios.ree.es o escribiendo a consultasios@ree.es)
 - [ ] Registrarte en ENTSO-E Transparency y enviar el email con el asunto «RESTful API access»
-- [ ] Instalar Python 3.12, VS Code, Git y Docker Desktop
-- [ ] Crear el repo público en GitHub con un README que explique el objetivo y la métrica de éxito
+- [X] Instalar Python 3.12, VS Code, Git y Docker Desktop
+- [X] Crear el repo público en GitHub con un README que explique el objetivo y la métrica de éxito
 - [ ] Primera llamada a REData desde el terminal y, después, desde un script de Python
 - [ ] Escribir tu primer ADR: qué vas a construir y cómo medirás si funciona
 
