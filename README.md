@@ -83,6 +83,26 @@ Copy-Item .env.example .env   # y rellena los tokens
 pytest
 ```
 
+## Descargar precios
+
+```powershell
+simulador-ingesta redata 2026-11-01 2026-11-27            # precio spot (serie 600)
+simulador-ingesta redata 2026-11-27 --serie 600 --serie 1001   # spot y PVPC, una sola petición
+simulador-ingesta redata 2026-11-27 --forzar              # vuelve a descargar aunque ya esté
+```
+
+Los datos quedan en `DATA_DIR` (por defecto `./data`, fuera de Git):
+
+```text
+data/canonico/redata/<serie>/<AAAA-MM-DD>.parquet       un fichero por día peninsular
+data/bruto/redata/precios-mercados-tiempo-real/*.json   cada respuesta de la API, tal cual
+```
+
+Cada Parquet sigue el modelo canónico, con una fila por periodo. Los días que ya
+están no se vuelven a pedir. Los que llegan incompletos (por ejemplo, mañana antes
+de que REE lo publique) no se guardan y se piden en la siguiente ejecución. El
+comando termina con código 1 si alguna petición falla.
+
 ## Documentación
 
 - [Diseño del proyecto](docs/diseno-del-proyecto.md) — alcance, arquitectura, roadmap y control de costes
