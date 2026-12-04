@@ -14,7 +14,7 @@ from simulador.dominio.canonico import (
     tabla,
     tabla_vacia,
 )
-from simulador.ingesta.redata import PuntoPrecio
+from simulador.ingesta.comun import PuntoPrecio
 
 
 def _puntos(dia: date, paso: timedelta) -> list[PuntoPrecio]:

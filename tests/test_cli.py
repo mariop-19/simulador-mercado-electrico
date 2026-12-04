@@ -1,11 +1,15 @@
 """Tests del comando ``python -m simulador.ingesta``, sin red."""
 
+from datetime import date
+
 import pytest
+import respuestas_esios as falso_esios
 import respuestas_redata as falso
 import respx
 from respuestas_redata import URL
 
 from simulador.ingesta.__main__ import main
+from simulador.ingesta.almacen import Almacen
 
 
 @pytest.fixture
@@ -92,4 +96,66 @@ def test_no_toca_la_red_si_los_argumentos_fallan(tmp_path):
         ruta = mock.get(URL)
         with pytest.raises(SystemExit):
             main(["redata", "2026-11-27", "2026-11-26", "--data-dir", str(tmp_path)])
+    assert not ruta.called
+
+
+# --- ESIOS --------------------------------------------------------------------
+# Mismo comando, otra fuente: aquí lo que se comprueba es el token y la zona.
+
+
+@pytest.fixture
+def api_esios(monkeypatch):
+    monkeypatch.setenv("ESIOS_TOKEN", falso_esios.TOKEN)
+    with respx.mock:
+        yield respx.get(falso_esios.URL).mock(side_effect=falso_esios.responder_rango)
+
+
+def test_esios_descarga_un_dia_y_lo_guarda(tmp_path, api_esios, capsys):
+    codigo = main(["esios", "2026-11-27", "--data-dir", str(tmp_path)])
+
+    assert codigo == 0
+    assert (tmp_path / "canonico" / "esios" / "600" / "2026-11-27.parquet").exists()
+    assert len(list((tmp_path / "bruto" / "esios" / "indicador-600").glob("*.json"))) == 1
+    salida = capsys.readouterr().out
+    assert "ESIOS del 2026-11-27 al 2026-11-27" in salida and "zona ES" in salida
+
+
+def test_esios_manda_el_token_de_la_configuracion(tmp_path, api_esios):
+    main(["esios", "2026-11-27", "--data-dir", str(tmp_path)])
+
+    assert api_esios.calls.last.request.headers["x-api-key"] == falso_esios.TOKEN
+
+
+def test_esios_puede_pedir_otra_zona(tmp_path, api_esios):
+    codigo = main(["esios", "2026-11-27", "--zona", "PT", "--data-dir", str(tmp_path)])
+
+    assert codigo == 0
+    datos = Almacen(tmp_path).leer("esios", "600", date(2026, 11, 27), date(2026, 11, 27))
+    assert set(datos["zona"]) == {"PT"}
+
+
+def test_esios_sin_token_sale_con_2_y_no_toca_la_red(tmp_path, monkeypatch):
+    # Una variable de entorno vacía gana al .env que pueda haber en la carpeta.
+    monkeypatch.setenv("ESIOS_TOKEN", "")
+
+    with respx.mock(assert_all_called=False) as mock:
+        ruta = mock.get(falso_esios.URL)
+        with pytest.raises(SystemExit) as salida:
+            main(["esios", "2026-11-27", "--data-dir", str(tmp_path)])
+
+    assert salida.value.code == 2
+    assert not ruta.called
+
+
+def test_esios_con_una_zona_que_no_existe_sale_con_2(tmp_path, monkeypatch):
+    monkeypatch.setenv("ESIOS_TOKEN", falso_esios.TOKEN)
+
+    # Italia no está entre las zonas del indicador 600, así que argparse corta
+    # antes de abrir el cliente. El mock comprueba que no se toca la red.
+    with respx.mock(assert_all_called=False) as mock:
+        ruta = mock.get(falso_esios.URL)
+        with pytest.raises(SystemExit) as salida:
+            main(["esios", "2026-11-27", "--zona", "IT", "--data-dir", str(tmp_path)])
+
+    assert salida.value.code == 2
     assert not ruta.called

@@ -9,7 +9,7 @@ from respuestas_redata import QUINCE_MIN, instantes
 
 from simulador.dominio.canonico import COLUMNAS, tabla
 from simulador.ingesta.almacen import Almacen
-from simulador.ingesta.redata import PuntoPrecio
+from simulador.ingesta.comun import PuntoPrecio
 
 
 def _dia(dia: date, serie: str = "600") -> pd.DataFrame:

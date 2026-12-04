@@ -79,11 +79,13 @@ tests/            pytest
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-Copy-Item .env.example .env   # y rellena los tokens
+Copy-Item .env.example .env   # y rellena los tokens (ESIOS es opcional al principio)
 pytest
 ```
 
 ## Descargar precios
+
+Hay un subcomando por fuente. REData no necesita token:
 
 ```powershell
 simulador-ingesta redata 2026-11-01 2026-11-27            # precio spot (serie 600)
@@ -91,12 +93,37 @@ simulador-ingesta redata 2026-11-27 --serie 600 --serie 1001   # spot y PVPC, un
 simulador-ingesta redata 2026-11-27 --forzar              # vuelve a descargar aunque ya esté
 ```
 
+ESIOS da los mismos precios por otro camino, y necesita `ESIOS_TOKEN` en `.env`:
+
+```powershell
+simulador-ingesta esios 2026-11-01 2026-11-27             # indicador 600, zona ES
+simulador-ingesta esios 2026-11-27 --indicador 600 --indicador 1001   # una petición por indicador
+simulador-ingesta esios 2026-11-27 --zona PT --data-dir ./data-pt     # el precio portugués
+```
+
+La diferencia entre las dos fuentes está en qué trae una petición: en REData,
+varias series de una sola zona (el spot y el PVPC vienen juntos); en ESIOS, un
+indicador con todas sus zonas. El indicador 600 publica seis —España, Portugal,
+Francia, Alemania, Bélgica y Países Bajos— en la misma respuesta, así que pedir
+dos indicadores cuesta dos peticiones, pero un bruto guardado sirve para
+cualquiera de las seis.
+
+Tener el mismo precio por los dos caminos es la forma más barata de comprobar
+que la ingesta no se inventa nada: para el 3 de diciembre de 2026, los dos
+Parquet traen los mismos 96 instantes, las mismas duraciones y los mismos 96
+precios.
+
 Los datos quedan en `DATA_DIR` (por defecto `./data`, fuera de Git):
 
 ```text
-data/canonico/redata/<serie>/<AAAA-MM-DD>.parquet       un fichero por día peninsular
+data/canonico/<fuente>/<serie>/<AAAA-MM-DD>.parquet     un fichero por día peninsular
 data/bruto/redata/precios-mercados-tiempo-real/*.json   cada respuesta de la API, tal cual
+data/bruto/esios/indicador-600/*.json
 ```
+
+La ruta no lleva la zona, así que un día guardado es el de la zona que se
+descargó: pedir otra zona en la misma carpeta avisa y no sobrescribe nada. Para
+tener España y Portugal a la vez, usa una carpeta por zona.
 
 Cada Parquet sigue el modelo canónico, con una fila por periodo. Los días que ya
 están no se vuelven a pedir. Los que llegan incompletos (por ejemplo, mañana antes

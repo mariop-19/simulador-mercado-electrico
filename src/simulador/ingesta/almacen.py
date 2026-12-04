@@ -47,6 +47,22 @@ class Almacen:
         """Si ese día de esa serie ya está guardado."""
         return self.ruta_dia(fuente, serie, dia).exists()
 
+    def zonas_del_dia(self, fuente: str, serie: str, dia: date) -> set[str]:
+        """Las zonas que hay dentro del fichero de un día, o un conjunto vacío si no existe.
+
+        La ruta no lleva la zona, así que el fichero de un día guarda la zona (o
+        las zonas) que se descargaron. Esto es lo que permite saber cuál es sin
+        leer el fichero entero: solo se lee la columna ``zona``.
+
+        Lo usa la ingesta de ESIOS, donde un mismo indicador se publica para
+        varias zonas (España, Portugal, Francia), para no dar por descargado un
+        día que está guardado con otra zona.
+        """
+        ruta = self.ruta_dia(fuente, serie, dia)
+        if not ruta.exists():
+            return set()
+        return set(pd.read_parquet(ruta, columns=["zona"])["zona"])
+
     def guardar_dia(self, fuente: str, serie: str, dia: date, datos: pd.DataFrame) -> Path:
         """Guarda la tabla canónica de un día, sustituyendo la que hubiera.
 

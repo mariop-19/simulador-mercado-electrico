@@ -56,7 +56,7 @@ class Punto(Protocol):
 
     Es un ``Protocol``: vale cualquier objeto con estos tres atributos, sin
     heredar de nada. Así el dominio no depende de los modelos de cada fuente
-    (``PuntoPrecio`` de REData lo cumple sin saberlo).
+    (``PuntoPrecio`` de ``ingesta.comun`` lo cumple sin saberlo).
     """
 
     @property

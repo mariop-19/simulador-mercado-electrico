@@ -7,6 +7,7 @@ lo que diga ``.env``.
 
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +16,8 @@ class Ajustes(BaseSettings):
 
     Atributos:
         data_dir: carpeta donde se guardan los datos descargados (``DATA_DIR``).
+        esios_token: token personal de la API de ESIOS (``ESIOS_TOKEN``). Vacío
+            si no se ha configurado: solo lo necesita la ingesta de ESIOS.
     """
 
     model_config = SettingsConfigDict(
@@ -26,3 +29,8 @@ class Ajustes(BaseSettings):
     )
 
     data_dir: Path = Path("data")
+    # ``SecretStr`` guarda el valor pero no lo muestra: al imprimir los ajustes
+    # o al verlos en una traza de error sale ``SecretStr('**********')``. Para
+    # usar el token hay que pedirlo a propósito con ``.get_secret_value()``, así
+    # que no se cuela en un log por descuido.
+    esios_token: SecretStr = SecretStr("")
