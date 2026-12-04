@@ -1,0 +1,134 @@
+"""Almacén local: los datos canónicos en Parquet y las respuestas en bruto de las APIs.
+
+Estructura bajo la carpeta raíz (``DATA_DIR``, por defecto ``./data``)::
+
+    data/
+      canonico/<fuente>/<serie>/<AAAA-MM-DD>.parquet
+          un fichero por serie y día peninsular, con el esquema canónico
+      bruto/<fuente>/<conjunto>/<desde>_<hasta>__<descargado>.<extension>
+          cada respuesta de la API, byte a byte, tal como llegó
+
+Un fichero por día hace que saber si un día ya está descargado sea comprobar si
+existe su fichero, y encaja con la clave de DynamoDB prevista para la fase 4
+(``PRECIO#ES#2026-11-28``). Los brutos permiten reprocesar el histórico si
+cambia la normalización, sin volver a llamar a la API.
+
+Los ficheros se escriben primero con extensión ``.tmp`` y luego se renombran.
+Si el proceso se corta a mitad, no queda un Parquet a medias que parezca un día
+ya descargado.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from simulador.dominio.canonico import ESQUEMA, dia_peninsular, tabla_vacia
+
+
+class Almacen:
+    """Lee y escribe los datos de una carpeta raíz. No sabe nada de ninguna API concreta."""
+
+    def __init__(self, raiz: Path) -> None:
+        self.raiz = Path(raiz)
+
+    # --- Datos canónicos ----------------------------------------------------
+
+    def ruta_dia(self, fuente: str, serie: str, dia: date) -> Path:
+        """Dónde está (o estará) el Parquet de una serie para un día peninsular."""
+        return self.raiz / "canonico" / fuente / serie / f"{dia:%Y-%m-%d}.parquet"
+
+    def tiene_dia(self, fuente: str, serie: str, dia: date) -> bool:
+        """Si ese día de esa serie ya está guardado."""
+        return self.ruta_dia(fuente, serie, dia).exists()
+
+    def guardar_dia(self, fuente: str, serie: str, dia: date, datos: pd.DataFrame) -> Path:
+        """Guarda la tabla canónica de un día, sustituyendo la que hubiera.
+
+        Raises:
+            ValueError: si la tabla trae filas de otra fuente, otra serie u otro
+                día. Protege de guardar datos en el fichero equivocado.
+            pyarrow.ArrowException: si las columnas no cumplen el esquema canónico.
+        """
+        if not datos["fuente"].eq(fuente).all() or not datos["serie"].eq(serie).all():
+            raise ValueError(f"La tabla tiene filas que no son de {fuente}/{serie}")
+        dias = {dia_peninsular(t) for t in datos["inicio"]}
+        if dias - {dia}:
+            otros = ", ".join(str(d) for d in sorted(dias - {dia}))
+            raise ValueError(f"La tabla del {dia} trae periodos de otros días: {otros}")
+
+        # ``schema=ESQUEMA`` obliga a que los tipos sean los canónicos (y falla
+        # si falta una columna); ``preserve_index=False`` no guarda el índice.
+        tabla = pa.Table.from_pandas(datos, schema=ESQUEMA, preserve_index=False)
+        ruta = self.ruta_dia(fuente, serie, dia)
+        _escribir_atomico(ruta, lambda tmp: pq.write_table(tabla, tmp))
+        return ruta
+
+    def leer(self, fuente: str, serie: str, inicio: date, fin: date) -> pd.DataFrame:
+        """Junta los días guardados de ``inicio`` a ``fin`` (incluidos), ordenados por ``inicio``.
+
+        Los días que no estén guardados simplemente no aparecen. Si no hay
+        ninguno, devuelve una tabla vacía con el esquema canónico.
+        """
+        rutas = [
+            ruta
+            for n in range((fin - inicio).days + 1)
+            if (ruta := self.ruta_dia(fuente, serie, inicio + timedelta(days=n))).exists()
+        ]
+        if not rutas:
+            return tabla_vacia()
+        datos = pd.concat([pd.read_parquet(r) for r in rutas], ignore_index=True)
+        return datos.sort_values("inicio", ignore_index=True)
+
+    # --- Brutos -------------------------------------------------------------
+
+    def guardar_bruto(
+        self,
+        fuente: str,
+        conjunto: str,
+        desde: date,
+        hasta: date,
+        contenido: bytes,
+        extension: str = "json",
+        descargado: datetime | None = None,
+    ) -> Path:
+        """Guarda una respuesta de la API tal como llegó.
+
+        El nombre lleva el rango pedido y el instante de la descarga, en UTC. Así
+        una segunda descarga del mismo rango (por ejemplo, con ``--forzar``) no
+        pisa la anterior y se ve qué cambió entre una y otra.
+
+        Args:
+            fuente: la fuente, por ejemplo ``"redata"``.
+            conjunto: el conjunto de datos dentro de la fuente, por ejemplo el widget.
+            desde, hasta: el rango de días que se pidió.
+            contenido: el cuerpo de la respuesta, sin tocar.
+            extension: ``"json"``, o ``"xml"`` para ENTSO-E.
+            descargado: cuándo se descargó; por defecto, ahora.
+        """
+        descargado = (descargado or datetime.now(UTC)).astimezone(UTC)
+        nombre = f"{desde:%Y-%m-%d}_{hasta:%Y-%m-%d}__{descargado:%Y%m%dT%H%M%SZ}.{extension}"
+        ruta = self.raiz / "bruto" / fuente / conjunto / nombre
+        _escribir_atomico(ruta, lambda tmp: tmp.write_bytes(contenido))
+        return ruta
+
+
+def _escribir_atomico(ruta: Path, escribir: Callable[[Path], object]) -> None:
+    """Escribe en ``ruta.tmp`` con ``escribir`` y, si todo va bien, lo renombra a ``ruta``.
+
+    El renombrado sustituye el fichero de destino de una vez, así que nadie ve
+    nunca un fichero a medio escribir.
+    """
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_name(ruta.name + ".tmp")
+    try:
+        escribir(tmp)
+        tmp.replace(ruta)
+    finally:
+        # Si ``escribir`` falló, no deja el temporal tirado.
+        tmp.unlink(missing_ok=True)

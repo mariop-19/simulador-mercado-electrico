@@ -19,10 +19,15 @@ Comportamientos de la API que el cliente asume (comprobados en noviembre de 2026
 Recorrido de una llamada a ``ClienteREData.precios``::
 
     precios(inicio, fin)
-      ├─ _tramos()        parte el rango en trozos de ≤ 31 días
-      ├─ _pedir()         una petición HTTP por trozo, validada con los modelos _…Crudo
-      └─ _normalizar()    une los trozos, pasa a UTC y calcula duraciones (_duraciones)
-           → SeriePrecios con sus PuntoPrecio
+      ├─ tramos()                parte el rango en trozos de ≤ 31 días
+      ├─ descargar()             una petición HTTP por trozo; devuelve el JSON en bruto
+      └─ serie_desde_brutos()    valida cada bruto con los modelos _…Crudo y llama a
+           └─ _normalizar()      une los trozos, pasa a UTC y calcula duraciones
+                → SeriePrecios con sus PuntoPrecio
+
+``descargar`` y ``serie_desde_brutos`` son públicas por separado para que la
+ingesta pueda guardar el bruto antes de normalizarlo, y reprocesarlo más tarde
+sin volver a llamar a la API.
 """
 
 # Hace que las anotaciones de tipo se guarden como texto y no se evalúen al
@@ -30,6 +35,7 @@ Recorrido de una llamada a ``ClienteREData.precios``::
 # sin chocar con el tipo ``datetime`` (ver ``_ValorCrudo``).
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from types import TracebackType
 from typing import Self
@@ -43,6 +49,13 @@ URL_BASE = "https://apidatos.ree.es/es/datos"
 # Ruta del widget, relativa a ``URL_BASE``: categoría ``mercados`` y widget
 # ``precios-mercados-tiempo-real``.
 RUTA_PRECIOS_TIEMPO_REAL = "/mercados/precios-mercados-tiempo-real"
+
+# Cómo se identifica esta fuente en el modelo canónico y en el almacén local.
+FUENTE = "redata"
+# El precio de este widget es el del mercado peninsular español.
+ZONA = "ES"
+# Nombre del conjunto de datos en la carpeta de brutos: el widget de la ruta.
+CONJUNTO_PRECIOS = "precios-mercados-tiempo-real"
 
 # Identificadores de las series que trae ese widget (campo ``id`` de cada
 # elemento de ``included`` en la respuesta).
@@ -269,27 +282,28 @@ class ClienteREData:
         if fin < inicio:
             raise ValueError(f"fin ({fin}) es anterior a inicio ({inicio})")
 
-        # Cada respuesta trae todas las series del widget; de cada una nos
-        # quedamos solo con la pedida y acumulamos un trozo por tramo.
-        crudos: list[_SerieCruda] = []
-        for desde, hasta in _tramos(inicio, fin):
-            respuesta = self._pedir(desde, hasta)
-            # ``next`` devuelve la primera serie con ese id, o ``None`` si no hay ninguna.
-            encontrada = next((s for s in respuesta.included if s.id == serie), None)
-            if encontrada is None:
-                # El mensaje lista los ids que sí vinieron, para ver qué ha cambiado.
-                ids = ", ".join(s.id for s in respuesta.included) or "ninguna"
-                raise ErrorREData(f"La respuesta no trae la serie {serie} (trae: {ids})")
-            crudos.append(encontrada)
+        brutos = [self.descargar(desde, hasta) for desde, hasta in tramos(inicio, fin)]
+        return serie_desde_brutos(brutos, serie)
 
-        return _normalizar(serie, crudos)
-
-    def _pedir(self, desde: date, hasta: date) -> _RespuestaCruda:
+    def descargar(self, desde: date, hasta: date) -> bytes:
         """Hace una sola petición a REE para un tramo de como mucho 31 días.
 
-        Devuelve la respuesta ya validada contra el esquema, o lanza
-        ``ErrorREData`` si la API responde con error o con un formato inesperado.
+        Devuelve el cuerpo de la respuesta tal como llegó, sin validarlo, para
+        poder guardarlo como copia en bruto. Para convertirlo en una serie, usa
+        ``serie_desde_brutos``.
+
+        Raises:
+            ValueError: si el tramo está al revés o pasa de 31 días.
+            ErrorREData: si la API responde con un código de error.
         """
+        if hasta < desde:
+            raise ValueError(f"hasta ({hasta}) es anterior a desde ({desde})")
+        dias = (hasta - desde).days + 1
+        if dias > DIAS_MAXIMOS_POR_PETICION:
+            raise ValueError(
+                f"Un tramo admite como mucho {DIAS_MAXIMOS_POR_PETICION} días y este tiene {dias}"
+            )
+
         parametros = {
             # Desde las 00:00 del primer día hasta las 23:59 del último, en hora
             # peninsular: así entran todos los periodos de esos días.
@@ -303,13 +317,7 @@ class ClienteREData:
         # ``is_error`` es verdadero para cualquier código 4xx o 5xx.
         if respuesta.is_error:
             raise ErrorREData(_detalle_error(respuesta), status=respuesta.status_code)
-        try:
-            # Lee el JSON y lo valida contra el esquema en un solo paso.
-            return _RespuestaCruda.model_validate_json(respuesta.content)
-        except ValidationError as error:
-            # ``from error`` conserva el error original de pydantic en la traza,
-            # que dice exactamente qué campo falló.
-            raise ErrorREData(f"Formato de respuesta inesperado: {error}") from error
+        return respuesta.content
 
 
 # --- Funciones auxiliares ---------------------------------------------------
@@ -317,7 +325,46 @@ class ClienteREData:
 # datos. Por eso son fáciles de probar por separado.
 
 
-def _tramos(inicio: date, fin: date) -> list[tuple[date, date]]:
+def serie_desde_brutos(brutos: Iterable[bytes], serie: str = SERIE_PRECIO_SPOT) -> SeriePrecios:
+    """Convierte una o varias respuestas en bruto en una sola serie normalizada.
+
+    Es lo que hace ``precios`` tras descargar, y sirve también para reprocesar
+    los brutos guardados en disco sin volver a llamar a la API.
+
+    Args:
+        brutos: el cuerpo de cada respuesta, tal como lo devuelve ``descargar``.
+        serie: id de la serie que se extrae de cada respuesta.
+
+    Raises:
+        ErrorREData: si un bruto no tiene el formato esperado, no trae la serie
+            o entre todos suman menos de dos puntos.
+    """
+    crudos = [_extraer(_validar(bruto), serie) for bruto in brutos]
+    return _normalizar(serie, crudos)
+
+
+def _validar(bruto: bytes) -> _RespuestaCruda:
+    """Lee el JSON y lo valida contra el esquema en un solo paso."""
+    try:
+        return _RespuestaCruda.model_validate_json(bruto)
+    except ValidationError as error:
+        # ``from error`` conserva el error original de pydantic en la traza,
+        # que dice exactamente qué campo falló.
+        raise ErrorREData(f"Formato de respuesta inesperado: {error}") from error
+
+
+def _extraer(respuesta: _RespuestaCruda, serie: str) -> _SerieCruda:
+    """Elige la serie pedida entre todas las que trae la respuesta del widget."""
+    # ``next`` devuelve la primera serie con ese id, o ``None`` si no hay ninguna.
+    encontrada = next((s for s in respuesta.included if s.id == serie), None)
+    if encontrada is None:
+        # El mensaje lista los ids que sí vinieron, para ver qué ha cambiado.
+        ids = ", ".join(s.id for s in respuesta.included) or "ninguna"
+        raise ErrorREData(f"La respuesta no trae la serie {serie} (trae: {ids})")
+    return encontrada
+
+
+def tramos(inicio: date, fin: date) -> list[tuple[date, date]]:
     """Parte [inicio, fin] en tramos consecutivos de como mucho 31 días.
 
     Ejemplo: del 1 de enero al 10 de febrero salen dos tramos,
