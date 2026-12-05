@@ -36,12 +36,14 @@ sin volver a llamar a la API.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from types import TracebackType
 from typing import Self
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from simulador.ingesta.comun import PuntoPrecio, duraciones, tramos
 
 # Dirección de la API. El ``/es/`` es el idioma de los textos (títulos de las
 # series y mensajes de error); con ``/en/`` vendrían en inglés.
@@ -89,31 +91,9 @@ class ErrorREData(Exception):
 
 
 # --- Modelo de salida -------------------------------------------------------
-# Lo que el cliente devuelve. Son modelos pydantic: validan los tipos al crearse
-# y se pueden convertir a dict o JSON con ``model_dump()`` / ``model_dump_json()``.
-
-
-class PuntoPrecio(BaseModel):
-    """Un periodo de la serie: el precio que rige desde ``inicio`` durante ``duracion``.
-
-    Ejemplo: ``inicio=2026-11-26 23:00 UTC``, ``duracion=15 min``, ``valor=235.43``
-    es el precio del cuarto de hora 00:00-00:15 peninsular del 27/11.
-
-    Atributos:
-        inicio: instante en que empieza el periodo, siempre en UTC. Se guarda en
-            UTC para que los días de cambio de hora no tengan instantes repetidos.
-        duracion: lo que dura el periodo: 15 minutos o 1 hora, según la fecha.
-        valor: el precio del periodo, en la unidad de la serie (€/MWh). Puede ser
-            negativo en horas de mucha generación solar.
-    """
-
-    # ``frozen=True`` hace el objeto inmutable: una vez creado no se puede
-    # cambiar ningún campo. Evita que una estrategia altere los precios por error.
-    model_config = ConfigDict(frozen=True)
-
-    inicio: datetime
-    duracion: timedelta
-    valor: float
+# Lo que el cliente devuelve: una ``SeriePrecios`` con los ``PuntoPrecio`` de
+# ``comun``. Son modelos pydantic: validan los tipos al crearse y se pueden
+# convertir a dict o JSON con ``model_dump()`` / ``model_dump_json()``.
 
 
 class SeriePrecios(BaseModel):
@@ -282,7 +262,8 @@ class ClienteREData:
         if fin < inicio:
             raise ValueError(f"fin ({fin}) es anterior a inicio ({inicio})")
 
-        brutos = [self.descargar(desde, hasta) for desde, hasta in tramos(inicio, fin)]
+        tramos_del_rango = tramos(inicio, fin, DIAS_MAXIMOS_POR_PETICION)
+        brutos = [self.descargar(desde, hasta) for desde, hasta in tramos_del_rango]
         return serie_desde_brutos(brutos, serie)
 
     def descargar(self, desde: date, hasta: date) -> bytes:
@@ -364,24 +345,6 @@ def _extraer(respuesta: _RespuestaCruda, serie: str) -> _SerieCruda:
     return encontrada
 
 
-def tramos(inicio: date, fin: date) -> list[tuple[date, date]]:
-    """Parte [inicio, fin] en tramos consecutivos de como mucho 31 días.
-
-    Ejemplo: del 1 de enero al 10 de febrero salen dos tramos,
-    ``(1 ene, 31 ene)`` y ``(1 feb, 10 feb)``. Un solo día da un único tramo.
-    """
-    tramos = []
-    desde = inicio
-    while desde <= fin:
-        # El tramo acaba 30 días después de empezar (31 días contando ambos
-        # extremos), o en ``fin`` si llega antes.
-        hasta = min(desde + timedelta(days=DIAS_MAXIMOS_POR_PETICION - 1), fin)
-        tramos.append((desde, hasta))
-        # El siguiente tramo empieza el día después, sin solaparse ni dejar huecos.
-        desde = hasta + timedelta(days=1)
-    return tramos
-
-
 def _detalle_error(respuesta: httpx.Response) -> str:
     """Construye un mensaje legible a partir de una respuesta de error de REE.
 
@@ -432,7 +395,7 @@ def _normalizar(serie: str, crudos: list[_SerieCruda]) -> SeriePrecios:
     # error si las dos listas no tuvieran la misma longitud.
     puntos = tuple(
         PuntoPrecio(inicio=t, duracion=d, valor=por_inicio[t])
-        for t, d in zip(inicios, _duraciones(inicios), strict=True)
+        for t, d in zip(inicios, duraciones(inicios), strict=True)
     )
     return SeriePrecios(
         id=serie,
@@ -442,32 +405,3 @@ def _normalizar(serie: str, crudos: list[_SerieCruda]) -> SeriePrecios:
         actualizado=max(c.attributes.last_update for c in crudos).astimezone(UTC),
         puntos=puntos,
     )
-
-
-def _duraciones(inicios: list[datetime]) -> list[timedelta]:
-    """Duración de cada punto: la menor de sus distancias al punto anterior y al siguiente.
-
-    Tomar la menor hace que un hueco en los datos no alargue el periodo que lo
-    precede, y que el cambio de datos horarios a cuartohorarios quede bien en la
-    frontera. Requiere al menos dos puntos.
-
-    Ejemplo con cuartos de hora y el de las 10:15 perdido::
-
-        inicios:      10:00   10:30   10:45
-        anterior:     15 min  30 min  15 min   (el primero copia el de su derecha)
-        siguiente:    30 min  15 min  15 min   (el último copia el de su izquierda)
-        duración:     15 min  15 min  15 min   (la menor de las dos)
-
-    Si se usara solo la distancia al siguiente, el punto de las 10:00 duraría
-    30 minutos y ocuparía el hueco con un precio que no es el suyo.
-    """
-    # Distancia entre cada par de puntos consecutivos: n puntos dan n - 1 saltos.
-    # ``strict=False`` porque ``inicios[1:]`` tiene a propósito un elemento menos.
-    saltos = [b - a for a, b in zip(inicios, inicios[1:], strict=False)]
-    # Salto hacia el punto anterior. El primer punto no tiene anterior, así que
-    # se le asigna el mismo salto que tiene hacia el siguiente.
-    anteriores = [saltos[0], *saltos]
-    # Salto hacia el punto siguiente. El último no tiene siguiente, así que se le
-    # asigna el mismo salto que tiene desde el anterior.
-    siguientes = [*saltos, saltos[-1]]
-    return [min(a, s) for a, s in zip(anteriores, siguientes, strict=True)]
