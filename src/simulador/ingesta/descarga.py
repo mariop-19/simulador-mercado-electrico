@@ -1,14 +1,17 @@
 """Descarga incremental: pide a la API solo los días que faltan en el almacén y los guarda.
 
-Hay una función por fuente, porque cada API se organiza de una forma distinta,
-pero las dos comparten el ``Resumen`` y la forma de agrupar los días que
-faltan. La diferencia está en qué trae una petición:
+Hay una función por fuente, porque cada una se organiza de una forma distinta,
+pero todas comparten el ``Resumen`` y la forma de decidir qué días faltan. La
+diferencia está en qué trae una petición:
 
 - **REData**: una petición trae varias series de una sola zona, así que pedir
   el spot y el PVPC del mismo rango cuesta una sola petición.
 - **ESIOS**: una petición trae un indicador con todas sus zonas, así que cada
   indicador se pide aparte, pero el bruto guardado sirve para cualquiera de
   ellas (España, Portugal, Francia, Alemania, Bélgica o Países Bajos).
+- **OMIE**: no es una API, sino ficheros en una web. Una petición trae un día
+  (o un año entero en zip, hasta 2022), con España y Portugal. Antes hace
+  falta una petición al listado para saber cómo se llama cada fichero.
 
 Recorrido de ``descargar_redata(cliente, almacen, inicio, fin)``::
 
@@ -49,6 +52,20 @@ from simulador.ingesta.esios import (
     conjunto_bruto,
 )
 from simulador.ingesta.esios import serie_desde_brutos as serie_esios
+from simulador.ingesta.omie import (
+    COLUMNA_POR_ZONA,
+    ClienteOMIE,
+    ErrorOMIE,
+    Listado,
+    extraer_del_zip,
+    listado_desde_html,
+    version_del_nombre,
+)
+from simulador.ingesta.omie import CONJUNTO as CONJUNTO_OMIE
+from simulador.ingesta.omie import FUENTE as FUENTE_OMIE
+from simulador.ingesta.omie import SERIE_PRECIO_SPOT as SERIE_OMIE
+from simulador.ingesta.omie import ZONA_ESPANA as ZONA_ESPANA_OMIE
+from simulador.ingesta.omie import serie_desde_bruto as serie_omie
 from simulador.ingesta.redata import (
     CONJUNTO_PRECIOS,
     SERIE_PRECIO_SPOT,
@@ -67,9 +84,9 @@ log = logging.getLogger(__name__)
 class Resumen:
     """Lo que hizo una descarga, para mostrarlo o para decidir si hay que avisar.
 
-    Lo usan las dos fuentes. En los pares, el primer elemento es la serie en
-    REData y el indicador en ESIOS: en las dos es lo que va en la columna
-    ``serie`` del modelo canónico.
+    Lo usan todas las fuentes. En los pares, el primer elemento es la serie en
+    REData, el indicador en ESIOS y siempre ``600`` en OMIE: en todas es lo que
+    va en la columna ``serie`` del modelo canónico.
 
     Atributos:
         guardados: pares (serie, día) que se han escrito en Parquet.
@@ -310,6 +327,140 @@ def _procesar_tramo_esios(
         datos = tabla(FUENTE_ESIOS, indicador, zona, serie.unidad, puntos)
         almacen.guardar_dia(FUENTE_ESIOS, indicador, dia, datos)
         resumen.guardados.append((indicador, dia))
+
+
+def descargar_omie(
+    cliente: ClienteOMIE,
+    almacen: Almacen,
+    inicio: date,
+    fin: date,
+    zona: str = ZONA_ESPANA_OMIE,
+    forzar: bool = False,
+) -> Resumen:
+    """Trae de OMIE los días de ``inicio`` a ``fin`` (incluidos) que falten en el almacén.
+
+    OMIE no tiene API, así que no hay rangos: hay un fichero por día (o un zip
+    por año, hasta 2022). Recorrido:
+
+    1. Días pendientes, como en ESIOS: un día guardado con otra zona no se
+       sobrescribe sin ``forzar``. Si no falta ninguno, no se hace ni una petición.
+    2. Una petición al listado, para saber cómo se llama el fichero de cada día:
+       el nombre lleva la versión, y cuando OMIE corrige un día la anterior
+       desaparece.
+    3. Una petición por día pendiente (o una por año si va en un zip, que se
+       reutiliza para todos sus días). El bruto se guarda antes de leerlo.
+    4. Se pasa a UTC y se guarda el Parquet, solo si cubre el día entero.
+
+    Un día que aún no está en el listado y es posterior al último publicado se
+    anota como incompleto (se volverá a pedir); uno anterior que no está es un
+    error, porque OMIE no lo publica.
+
+    Raises:
+        ValueError: si ``fin`` es anterior a ``inicio`` o la zona no se conoce.
+    """
+    if fin < inicio:
+        raise ValueError(f"fin ({fin}) es anterior a inicio ({inicio})")
+    if zona not in COLUMNA_POR_ZONA:
+        raise ValueError(f"Zona desconocida para OMIE: {zona!r}")
+
+    resumen = Resumen()
+    pendientes = []
+    for n in range((fin - inicio).days + 1):
+        dia = inicio + timedelta(days=n)
+        guardadas = almacen.zonas_del_dia(FUENTE_OMIE, SERIE_OMIE, dia)
+        if forzar or not guardadas:
+            pendientes.append(dia)
+        elif zona in guardadas:
+            resumen.ya_estaban.append(dia)
+        else:
+            otras = ", ".join(sorted(guardadas))
+            log.warning("OMIE del %s ya guardado con la zona %s", dia, otras)
+            resumen.errores.append(
+                f"{dia}: ya está guardado con la zona {otras}; "
+                "usa --forzar para sobrescribirlo o otra carpeta de datos"
+            )
+    if not pendientes:
+        return resumen
+
+    log.info("Pidiendo a OMIE el listado de ficheros")
+    try:
+        listado = listado_desde_html(cliente.listado())
+    except ErrorOMIE as error:
+        log.warning("Falló el listado de OMIE: %s", error)
+        resumen.errores.append(f"listado: {error}")
+        return resumen
+
+    # Los zips anuales ya descargados en esta ejecución: uno sirve para todo el año.
+    zips: dict[int, bytes] = {}
+    for dia in pendientes:
+        try:
+            bruto = _fichero_omie(cliente, almacen, listado, dia, zips, resumen)
+            if bruto is None:
+                continue
+            serie = serie_omie(bruto, zona)
+        except ErrorOMIE as error:
+            log.warning("OMIE del %s: %s", dia, error)
+            resumen.errores.append(f"{dia}: {error}")
+            continue
+        if serie.dia != dia:
+            resumen.errores.append(f"{dia}: el fichero es del {serie.dia}")
+            continue
+        if not cubre_el_dia(dia, serie.puntos):
+            # No debería pasar: los instantes se calculan a partir del día. Se
+            # comprueba igualmente, como en las otras fuentes.
+            resumen.incompletos.append((SERIE_OMIE, dia))
+            continue
+        datos = tabla(FUENTE_OMIE, SERIE_OMIE, zona, serie.unidad, serie.puntos)
+        almacen.guardar_dia(FUENTE_OMIE, SERIE_OMIE, dia, datos)
+        resumen.guardados.append((SERIE_OMIE, dia))
+
+    return resumen
+
+
+def _fichero_omie(
+    cliente: ClienteOMIE,
+    almacen: Almacen,
+    listado: Listado,
+    dia: date,
+    zips: dict[int, bytes],
+    resumen: Resumen,
+) -> bytes | None:
+    """El fichero diario de ``dia``, suelto o sacado de su zip anual, con el bruto ya guardado.
+
+    Devuelve ``None`` si OMIE aún no lo ha publicado (queda anotado como incompleto).
+
+    Raises:
+        ErrorOMIE: si la descarga falla, o si el día debería existir y no está.
+    """
+    if dia in listado.diarios:
+        nombre = listado.diarios[dia]
+        log.info("Pidiendo a OMIE %s", nombre)
+        bruto = cliente.descargar(nombre)
+        # La extensión del bruto es la versión de OMIE, para saber qué se bajó.
+        extension = str(version_del_nombre(nombre))
+        resumen.brutos.append(
+            almacen.guardar_bruto(FUENTE_OMIE, CONJUNTO_OMIE, dia, dia, bruto, extension)
+        )
+        return bruto
+
+    if dia.year in listado.anuales:
+        if dia.year not in zips:
+            nombre = listado.anuales[dia.year]
+            log.info("Pidiendo a OMIE %s", nombre)
+            zips[dia.year] = cliente.descargar(nombre)
+            primero, ultimo = date(dia.year, 1, 1), date(dia.year, 12, 31)
+            resumen.brutos.append(
+                almacen.guardar_bruto(
+                    FUENTE_OMIE, CONJUNTO_OMIE, primero, ultimo, zips[dia.year], "zip"
+                )
+            )
+        return extraer_del_zip(zips[dia.year], dia)
+
+    if listado.ultimo_dia is None or dia > listado.ultimo_dia:
+        log.info("OMIE aún no ha publicado el %s", dia)
+        resumen.incompletos.append((SERIE_OMIE, dia))
+        return None
+    raise ErrorOMIE("OMIE no publica ningún fichero de ese día")
 
 
 def _rachas(dias: Sequence[date]) -> list[tuple[date, date]]:
