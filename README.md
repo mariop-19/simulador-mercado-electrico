@@ -51,6 +51,7 @@ AWS serverless (Lambda, DynamoDB, S3, EventBridge Scheduler) · Terraform · Git
 | --- | --- | --- |
 | [REData (REE)](https://www.ree.es/es/apidatos) | Demanda, generación y precios de mercado | Sin token |
 | [ESIOS (REE)](https://api.esios.ree.es/) | Indicador 600: precio spot diario | Token gratuito |
+| [OMIE](https://www.omie.es/es/file-access-list?realdir=marginalpdbc) | Ficheros de precios marginales: la referencia para validar | Sin token (ficheros, no API) |
 | [ENTSO-E Transparency](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188) | Precios diarios europeos (XML) | Token gratuito |
 | [Open-Meteo](https://open-meteo.com/) | Viento, radiación y temperatura | Sin clave |
 
@@ -108,10 +109,41 @@ Francia, Alemania, Bélgica y Países Bajos— en la misma respuesta, así que p
 dos indicadores cuesta dos peticiones, pero un bruto guardado sirve para
 cualquiera de las seis.
 
-Tener el mismo precio por los dos caminos es la forma más barata de comprobar
-que la ingesta no se inventa nada: para el 3 de diciembre de 2026, los dos
-Parquet traen los mismos 96 instantes, las mismas duraciones y los mismos 96
-precios.
+OMIE, el operador del mercado, es quien calcula el precio que REE republica. No
+tiene API: publica un fichero de texto por día, sin instantes, solo con números
+de periodo. El cliente pide primero el listado de la web para saber cómo se
+llama cada fichero (el nombre lleva una versión que cambia cuando OMIE corrige
+un día) y luego descarga los que faltan. Hasta 2022 los días van en un zip anual:
+
+```powershell
+simulador-ingesta omie 2026-10-01 2026-10-31              # precio español
+simulador-ingesta omie 2026-12-03 --zona PT --data-dir ./data-pt   # el portugués
+```
+
+## Validar contra OMIE
+
+Tener el mismo precio por tres caminos es la forma más barata de comprobar que
+la ingesta no se inventa nada. `validar` no descarga nada: cruza, día a día, lo
+ya guardado de REData y ESIOS con lo de OMIE. Para que un día cuadre tienen que
+coincidir los instantes, las duraciones y los precios, con una tolerancia de
+medio céntimo:
+
+```powershell
+simulador-ingesta validar 2026-10-01 2026-10-31
+simulador-ingesta validar 2026-10-01 2026-10-31 --fuente esios --tolerancia 0
+```
+
+```text
+Cruce con omie del 2026-10-01 al 2026-10-31, serie 600, zona ES (tolerancia 0.005 EUR/MWh)
+  redata: 31 cuadra, 0 difiere, 0 sin datos, 0 inválido
+  esios:  31 cuadra, 0 difiere, 0 sin datos, 0 inválido
+  todo cuadra
+```
+
+Ese es el resultado real de octubre de 2026, con el cambio de hora del día 25
+(100 cuartos) incluido. Si algo no cuadra, el informe lista cada periodo
+distinto en hora peninsular con los dos precios, y el comando termina con
+código 1. Un día que falta en alguna fuente cuenta como no validado.
 
 Los datos quedan en `DATA_DIR` (por defecto `./data`, fuera de Git):
 
@@ -119,6 +151,7 @@ Los datos quedan en `DATA_DIR` (por defecto `./data`, fuera de Git):
 data/canonico/<fuente>/<serie>/<AAAA-MM-DD>.parquet     un fichero por día peninsular
 data/bruto/redata/precios-mercados-tiempo-real/*.json   cada respuesta de la API, tal cual
 data/bruto/esios/indicador-600/*.json
+data/bruto/omie/marginalpdbc/*.1                         el fichero de OMIE; la extensión es su versión
 ```
 
 La ruta no lleva la zona, así que un día guardado es el de la zona que se
@@ -137,7 +170,7 @@ comando termina con código 1 si alguna petición falla.
 
 ## Atribución
 
-Datos de precios y generación: Red Eléctrica de España (REData y ESIOS) y ENTSO-E
+Datos de precios y generación: Red Eléctrica de España (REData y ESIOS), OMIE y ENTSO-E
 Transparency Platform. Datos meteorológicos: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
 El repositorio publica resultados y gráficos, no copias en bruto de los datos de origen.
 
