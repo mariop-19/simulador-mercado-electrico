@@ -3,6 +3,7 @@
 from datetime import date
 
 import pytest
+from ayudas import ciclo
 from pydantic import ValidationError
 
 from simulador.dominio.bateria import (
@@ -16,35 +17,6 @@ from simulador.dominio.calendario import periodos_del_dia
 DIA = date(2026, 12, 3)  # 96 cuartos de hora, en invierno (+01:00)
 PARAMETROS = ParametrosBateria()
 ETA = PARAMETROS.eficiencia_por_sentido
-
-
-def ciclo(
-    dia: date, parametros: ParametrosBateria = PARAMETROS, carga: int = 11, descarga: int = 19
-) -> list[float]:
-    """Las órdenes de un ciclo completo: llena la batería a partir de la hora ``carga``
-    y la vacía a partir de la hora ``descarga`` (contadas desde las 00:00).
-
-    Carga a plena potencia la energía que hace falta para subir del mínimo al
-    máximo, y descarga lo que sale al bajar del máximo al mínimo. El último
-    periodo de cada tramo lleva lo que sobra, a menos potencia.
-    """
-    periodos = periodos_del_dia(dia)
-    ordenes = [0.0] * len(periodos)
-    eta = parametros.eficiencia_por_sentido
-
-    def tramo(desde: int, energia_en_red: float, signo: int) -> None:
-        i = desde
-        while energia_en_red > 1e-12:
-            horas = periodos[i].horas
-            potencia = min(parametros.potencia_mw, energia_en_red / horas)
-            ordenes[i] = signo * potencia
-            energia_en_red -= potencia * horas
-            i += 1
-
-    n = len(periodos)
-    tramo(n * carga // 24, parametros.energia_util / eta, -1)  # compra 1,705 MWh
-    tramo(n * descarga // 24, parametros.energia_util * eta, +1)  # vende 1,501 MWh
-    return ordenes
 
 
 def comprobar(ordenes: list[float], dia: date = DIA, parametros=PARAMETROS):
