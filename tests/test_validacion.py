@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 import respuestas_omie as falso
+from respuestas_omie import QUINCE_MIN, UNA_HORA
 
 from simulador.dominio.canonico import tabla
 from simulador.ingesta.almacen import Almacen
@@ -49,7 +50,8 @@ def test_cuadra_si_las_tres_fuentes_traen_lo_mismo(almacen):
         ("redata", Estado.CUADRA),
         ("esios", Estado.CUADRA),
     ]
-    assert informe.dias[0].periodos == informe.dias[0].periodos_referencia == 96
+    assert informe.dias[0].periodos == 96
+    assert not informe.dias[0].agrupado
 
 
 def test_un_precio_distinto_se_detecta_y_se_localiza(almacen):
@@ -106,9 +108,10 @@ def test_portugal_en_lugar_de_espana_se_detecta(almacen):
     assert esios.estado is Estado.DIFIERE
 
 
-def test_otra_granularidad_son_instantes_que_no_coinciden(almacen):
+def test_horas_en_un_mercado_de_cuartos_no_cuadran(almacen):
     guardar_todo(almacen)
-    # La fuente trae el día en horas: 24 periodos contra los 96 de OMIE.
+    # La fuente trae el día en horas, pero en diciembre de 2026 el mercado casa
+    # por cuartos: no se pueden repartir sin inventar precios.
     horarios = puntos_de_omie()[::4]
     horarios = [p.model_copy(update={"duracion": timedelta(hours=1)}) for p in horarios]
     guardar(almacen, "redata", horarios)
@@ -116,8 +119,42 @@ def test_otra_granularidad_son_instantes_que_no_coinciden(almacen):
     [redata, _] = cruzar(almacen, DIA, DIA).dias
 
     assert redata.estado is Estado.DIFIERE
-    assert "redata trae 24 periodos y omie 96" in redata.motivo
-    assert "24 periodos con otra duración" in redata.motivo
+    assert "periodos de 1 h y el mercado los tiene de 15 min" in redata.motivo
+
+
+def cuartos_repetidos(puntos_horarios) -> list[PuntoPrecio]:
+    """Cada hora repetida en cuatro cuartos, como dan ESIOS y REData en 2025."""
+    return [
+        PuntoPrecio(inicio=p.inicio + k * QUINCE_MIN, duracion=QUINCE_MIN, valor=p.valor)
+        for p in puntos_horarios
+        for k in range(4)
+    ]
+
+
+def test_las_horas_repetidas_en_cuartos_de_2025_cuadran_agrupadas(almacen):
+    dia = date(2025, 6, 1)
+    horarios = list(serie_desde_bruto(falso.fichero(dia, UNA_HORA)).puntos)
+    guardar(almacen, "omie", horarios, dia)
+    guardar(almacen, "esios", cuartos_repetidos(horarios), dia)
+
+    [esios] = cruzar(almacen, dia, dia, fuentes=["esios"]).dias
+
+    assert esios.estado is Estado.CUADRA
+    assert esios.agrupado and esios.periodos == 24
+
+
+def test_cuartos_distintos_dentro_de_una_hora_de_2025_no_cuadran(almacen):
+    dia = date(2025, 6, 1)
+    horarios = list(serie_desde_bruto(falso.fichero(dia, UNA_HORA)).puntos)
+    guardar(almacen, "omie", horarios, dia)
+    cuartos = cuartos_repetidos(horarios)
+    cuartos[5] = cuartos[5].model_copy(update={"valor": 1.0})
+    guardar(almacen, "esios", cuartos, dia)
+
+    [esios] = cruzar(almacen, dia, dia, fuentes=["esios"]).dias
+
+    assert esios.estado is Estado.DIFIERE
+    assert "precios distintos" in esios.motivo
 
 
 def test_un_dia_que_falta_queda_sin_datos_y_no_cuadra(almacen):
@@ -128,7 +165,7 @@ def test_un_dia_que_falta_queda_sin_datos_y_no_cuadra(almacen):
 
     assert not informe.cuadra
     assert informe.dias[1].estado is Estado.SIN_DATOS
-    assert informe.dias[1].motivo == "esios no tiene el día"
+    assert informe.dias[1].motivo == "esios no tiene el 2026-12-03"
 
 
 def test_sin_la_referencia_ningun_dia_queda_validado(almacen):
@@ -136,7 +173,7 @@ def test_sin_la_referencia_ningun_dia_queda_validado(almacen):
 
     [redata] = cruzar(almacen, DIA, DIA, fuentes=["redata"]).dias
 
-    assert redata.estado is Estado.SIN_DATOS and redata.motivo == "omie no tiene el día"
+    assert redata.estado is Estado.SIN_DATOS and redata.motivo == "omie no tiene el 2026-12-03"
 
 
 def test_un_dia_guardado_con_otra_zona_queda_sin_datos(almacen):

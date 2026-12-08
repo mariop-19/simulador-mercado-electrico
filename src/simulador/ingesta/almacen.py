@@ -29,6 +29,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from simulador.dominio.canonico import ESQUEMA, dia_peninsular, tabla_vacia
+from simulador.dominio.precios import PreciosDia, SinPrecios, al_calendario
 
 
 class Almacen:
@@ -100,6 +101,29 @@ class Almacen:
             return tabla_vacia()
         datos = pd.concat([pd.read_parquet(r) for r in rutas], ignore_index=True)
         return datos.sort_values("inicio", ignore_index=True)
+
+    def precios_del_dia(self, fuente: str, serie: str, zona: str, dia: date) -> PreciosDia:
+        """Los precios guardados de un día y una zona, sobre los periodos del mercado.
+
+        Es como lee los precios el simulador (y el cruce con OMIE): un precio por
+        periodo del mercado, aunque la fuente los publicara más finos (ADR-0002).
+
+        Raises:
+            SinPrecios: si el día no está guardado, o está guardado con otra zona.
+            NoCubreElDia: si los periodos guardados dejan huecos o se repiten.
+            NoEncajaEnElCalendario: si no se pueden agrupar en los del mercado.
+        """
+        ruta = self.ruta_dia(fuente, serie, dia)
+        if not ruta.exists():
+            raise SinPrecios(f"{fuente} no tiene el {dia}")
+        datos = pd.read_parquet(ruta)
+        de_la_zona = datos[datos["zona"] == zona]
+        if de_la_zona.empty:
+            otras = ", ".join(sorted(set(datos["zona"]))) or "ninguna"
+            raise SinPrecios(f"{fuente} tiene el {dia} guardado con la zona {otras}, no {zona}")
+        # ``itertuples`` da filas con atributos ``inicio``, ``duracion`` y
+        # ``valor``: cumplen el protocolo ``Punto`` sin convertir nada.
+        return al_calendario(dia, list(de_la_zona.itertuples(index=False)))
 
     # --- Brutos -------------------------------------------------------------
 

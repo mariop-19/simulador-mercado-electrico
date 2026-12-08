@@ -270,6 +270,10 @@ def _informe_cruce(informe: InformeCruce) -> str:
     ancho = max(len(f) for f in informe.fuentes) + 1
     for fuente in informe.fuentes:
         cuentas = ", ".join(f"{informe.contar(fuente, e)} {e}" for e in Estado)
+        agrupados = informe.agrupados(fuente)
+        if agrupados:
+            # Días de 2025 que la fuente da en cuartos y el mercado tenía en horas.
+            cuentas += f" ({agrupados} agrupados en horas del mercado)"
         lineas.append(f"  {fuente + ':':<{ancho}} {cuentas}")
 
     problemas = [d for d in informe.dias if d.estado is not Estado.CUADRA]
@@ -282,8 +286,8 @@ def _informe_cruce(informe: InformeCruce) -> str:
             # tienen dos "02:00" y así se distinguen.
             hora = diferencia.inicio.astimezone(HORA_PENINSULAR).isoformat(timespec="minutes")
             lineas.append(
-                f"      {hora}  {informe.referencia} {_precio(diferencia.referencia)}"
-                f"  {cruce.fuente} {_precio(diferencia.fuente)}"
+                f"      {hora}  {informe.referencia} {diferencia.referencia:.2f}"
+                f"  {cruce.fuente} {diferencia.fuente:.2f}"
             )
         resto = len(cruce.diferencias) - DIFERENCIAS_POR_DIA
         if resto > 0:
@@ -291,10 +295,6 @@ def _informe_cruce(informe: InformeCruce) -> str:
     if informe.cuadra:
         lineas.append("  todo cuadra")
     return "\n".join(lineas)
-
-
-def _precio(valor: float | None) -> str:
-    return "—" if valor is None else f"{valor:.2f}"
 
 
 if __name__ == "__main__":

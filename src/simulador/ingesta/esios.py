@@ -45,6 +45,12 @@ midió cambió tres de ellas):
 - **``magnitud`` trae la unidad** (``"Precio €/MWh"``) y ``tiempo`` la
   granularidad (``"Quince minutos"``). La unidad se saca de ahí en vez de
   suponerla, y si no cuadra con la que pide quien llama, el cliente falla.
+- **La granularidad cambia con la fecha, como en REData**: horas hasta el 31 de
+  diciembre de 2024; cuartos de hora desde el 1 de enero de 2025, pero hasta el
+  30 de septiembre son **horas repetidas cuatro veces**, porque el mercado aún
+  casaba por horas; y cuartos de hora de verdad desde el 1 de octubre de 2025.
+  Comprobado contra OMIE el 8 de diciembre de 2026. Se guardan tal cual llegan;
+  ``dominio.precios`` los agrupa en horas al leerlos (ADR-0002).
 - Cada valor trae también ``tz_time``, que es ``datetime_utc`` repetido con
   milisegundos. Se ignora.
 - ``datetime_utc`` llega con ``Z``. Se comprueba igualmente contra ``datetime``,
