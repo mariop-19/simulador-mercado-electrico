@@ -11,13 +11,21 @@ El cruce trabaja **solo con lo guardado en el almacén**, no llama a ninguna API
 primero se descarga cada fuente con su subcomando y después se cruza. Así se
 puede repetir cuantas veces haga falta sin gastar peticiones.
 
+Se compara **sobre los periodos del mercado** (``dominio.calendario``), igual
+que los lee el simulador (ADR-0002). De enero a septiembre de 2025, ESIOS y
+REData traen cada hora repetida en cuatro cuartos y OMIE trae la hora: los
+cuatro cuartos se agrupan en su hora y se comparan con OMIE. Si no se pueden
+agrupar (porque no son iguales, o porque la fuente trae horas en un mercado de
+cuartos), el día no cuadra.
+
 Para cada día y cada fuente, el resultado es uno de cuatro estados:
 
-- **cuadra**: los mismos instantes, las mismas duraciones y los mismos precios,
-  con una tolerancia de medio céntimo (los precios se publican con dos
-  decimales, así que cualquier diferencia real es de al menos un céntimo).
-- **difiere**: algún instante, duración o precio no coincide. Se guarda cada
-  periodo distinto, para ver dónde está el problema.
+- **cuadra**: el mismo precio en cada periodo del mercado, con una tolerancia de
+  medio céntimo (los precios se publican con dos decimales, así que cualquier
+  diferencia real es de al menos un céntimo).
+- **difiere**: algún precio no coincide, o los periodos de la fuente no encajan
+  en los del mercado. Se guarda cada periodo distinto, para ver dónde está el
+  problema.
 - **sin datos**: falta el día en la fuente o en la referencia, o está guardado
   con otra zona. No es un error de los datos, pero el día queda sin validar.
 - **inválido**: el día guardado no cubre de 00:00 a 24:00 sin huecos ni
@@ -32,9 +40,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 
-import pandas as pd
-
-from simulador.dominio.canonico import cubre_el_dia
+from simulador.dominio.precios import (
+    NoCubreElDia,
+    NoEncajaEnElCalendario,
+    PreciosDia,
+    SinPrecios,
+)
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.esios import FUENTE as FUENTE_ESIOS
 from simulador.ingesta.omie import FUENTE as FUENTE_OMIE
@@ -57,11 +68,11 @@ class Estado(StrEnum):
 
 @dataclass(frozen=True)
 class Diferencia:
-    """Un periodo que no coincide. ``None`` si el periodo falta en ese lado."""
+    """Un periodo del mercado en el que la fuente no da el precio de la referencia."""
 
     inicio: datetime
-    referencia: float | None
-    fuente: float | None
+    referencia: float
+    fuente: float
 
 
 @dataclass(frozen=True)
@@ -73,8 +84,9 @@ class CruceDia:
         fuente: la fuente que se comprueba (``redata``, ``esios``).
         estado: cómo ha ido.
         motivo: explicación en una línea; vacía si cuadra.
-        periodos: filas de la fuente ese día (0 si no hay datos).
-        periodos_referencia: filas de la referencia ese día.
+        periodos: periodos del mercado comparados (0 si no se ha podido comparar).
+        agrupado: si la fuente traía periodos más cortos que los del mercado y
+            se han agrupado antes de comparar.
         diferencias: los periodos que no coinciden, ordenados.
     """
 
@@ -83,7 +95,7 @@ class CruceDia:
     estado: Estado
     motivo: str = ""
     periodos: int = 0
-    periodos_referencia: int = 0
+    agrupado: bool = False
     diferencias: tuple[Diferencia, ...] = ()
 
 
@@ -108,6 +120,10 @@ class InformeCruce:
     def contar(self, fuente: str, estado: Estado) -> int:
         """Cuántos días de ``fuente`` acabaron en ``estado``."""
         return sum(1 for d in self.dias if d.fuente == fuente and d.estado is estado)
+
+    def agrupados(self, fuente: str) -> int:
+        """Cuántos días de ``fuente`` se han agrupado en los periodos del mercado."""
+        return sum(1 for d in self.dias if d.fuente == fuente and d.agrupado)
 
 
 def cruzar(
@@ -147,13 +163,11 @@ def cruzar(
     resultados = []
     for n in range((fin - inicio).days + 1):
         dia = inicio + timedelta(days=n)
-        datos_ref, problema_ref = _cargar(almacen, referencia, serie, zona, dia)
+        precios_ref, problema_ref = _cargar(almacen, referencia, serie, zona, dia)
         for fuente in fuentes:
-            datos, problema = _cargar(almacen, fuente, serie, zona, dia)
+            precios, problema = _cargar(almacen, fuente, serie, zona, dia)
             resultados.append(
-                _cruzar_dia(
-                    dia, fuente, referencia, datos, problema, datos_ref, problema_ref, tolerancia
-                )
+                _cruzar_dia(dia, fuente, precios, problema, precios_ref, problema_ref, tolerancia)
             )
 
     return InformeCruce(
@@ -174,99 +188,55 @@ _Problema = tuple[Estado, str]
 
 def _cargar(
     almacen: Almacen, fuente: str, serie: str, zona: str, dia: date
-) -> tuple[pd.DataFrame, _Problema | None]:
-    """Los periodos de un día de una fuente, y el problema que tengan si lo hay."""
-    if not almacen.tiene_dia(fuente, serie, dia):
-        return _vacio(), (Estado.SIN_DATOS, f"{fuente} no tiene el día")
-    datos = almacen.leer(fuente, serie, dia, dia)
-    if zona not in set(datos["zona"]):
-        otras = ", ".join(sorted(set(datos["zona"])))
-        return _vacio(), (Estado.SIN_DATOS, f"{fuente} lo tiene guardado con la zona {otras}")
-    datos = datos[datos["zona"] == zona].sort_values("inicio", ignore_index=True)
-    if datos["inicio"].duplicated().any():
-        return datos, (Estado.INVALIDO, f"{fuente} tiene periodos repetidos")
-    # ``itertuples`` da filas con atributos ``inicio``, ``duracion`` y ``valor``:
-    # cumplen el protocolo ``Punto`` sin convertir nada.
-    if not cubre_el_dia(dia, list(datos.itertuples(index=False))):
-        return datos, (Estado.INVALIDO, f"{fuente} no cubre el día entero sin huecos")
-    return datos, None
+) -> tuple[PreciosDia | None, _Problema | None]:
+    """Los precios de un día de una fuente sobre los periodos del mercado, o su problema."""
+    try:
+        return almacen.precios_del_dia(fuente, serie, zona, dia), None
+    except SinPrecios as error:
+        return None, (Estado.SIN_DATOS, str(error))
+    except NoCubreElDia as error:
+        return None, (Estado.INVALIDO, f"{fuente}: {error}")
+    except NoEncajaEnElCalendario as error:
+        return None, (Estado.DIFIERE, f"{fuente}: {error}")
 
 
 def _cruzar_dia(
     dia: date,
     fuente: str,
-    referencia: str,
-    datos: pd.DataFrame,
+    precios: PreciosDia | None,
     problema: _Problema | None,
-    datos_ref: pd.DataFrame,
+    precios_ref: PreciosDia | None,
     problema_ref: _Problema | None,
     tolerancia: float,
 ) -> CruceDia:
     """Compara un día de una fuente con el de la referencia, ya cargados."""
-    base = {"dia": dia, "fuente": fuente}
-    cuentas = {"periodos": len(datos), "periodos_referencia": len(datos_ref)}
     # Un problema de la fuente pesa más que uno de la referencia: es lo que se valida.
     for problema_de in (problema, problema_ref):
         if problema_de is not None:
             estado, motivo = problema_de
-            return CruceDia(**base, estado=estado, motivo=motivo, **cuentas)
+            return CruceDia(dia=dia, fuente=fuente, estado=estado, motivo=motivo)
+    assert precios is not None and precios_ref is not None
 
-    # Unión por instante: un periodo que solo está en un lado sale con el otro vacío.
-    cruce = pd.merge(
-        datos_ref[["inicio", "duracion", "valor"]],
-        datos[["inicio", "duracion", "valor"]],
-        on="inicio",
-        how="outer",
-        suffixes=("_ref", ""),
-        sort=True,
-    )
-    falta = cruce["valor_ref"].isna() | cruce["valor"].isna()
-    otra_duracion = ~falta & (cruce["duracion_ref"] != cruce["duracion"])
-    otro_precio = ~falta & ((cruce["valor_ref"] - cruce["valor"]).abs() > tolerancia)
-    distintos = cruce[falta | otra_duracion | otro_precio]
-    if distintos.empty:
-        return CruceDia(**base, estado=Estado.CUADRA, **cuentas)
-
+    # Los dos están sobre el mismo calendario, así que van periodo a periodo.
     diferencias = tuple(
-        Diferencia(
-            inicio=fila.inicio.to_pydatetime(),
-            referencia=None if pd.isna(fila.valor_ref) else float(fila.valor_ref),
-            fuente=None if pd.isna(fila.valor) else float(fila.valor),
+        Diferencia(inicio=periodo.inicio, referencia=ref, fuente=valor)
+        for periodo, ref, valor in zip(
+            precios.periodos, precios_ref.valores, precios.valores, strict=True
         )
-        for fila in distintos.itertuples(index=False)
+        if abs(ref - valor) > tolerancia
     )
+    base = {
+        "dia": dia,
+        "fuente": fuente,
+        "periodos": len(precios.periodos),
+        "agrupado": precios.agrupado,
+    }
+    if not diferencias:
+        return CruceDia(**base, estado=Estado.CUADRA)
+    maxima = max(abs(d.referencia - d.fuente) for d in diferencias)
     return CruceDia(
         **base,
         estado=Estado.DIFIERE,
-        motivo=_motivo(fuente, referencia, cuentas, falta, otra_duracion, otro_precio, cruce),
+        motivo=f"{len(diferencias)} periodos con otro precio (máx. {maxima:.2f})",
         diferencias=diferencias,
-        **cuentas,
     )
-
-
-def _motivo(
-    fuente: str,
-    referencia: str,
-    cuentas: dict[str, int],
-    falta: pd.Series,
-    otra_duracion: pd.Series,
-    otro_precio: pd.Series,
-    cruce: pd.DataFrame,
-) -> str:
-    """Una línea que resume en qué difiere el día, de lo más grave a lo menos."""
-    partes = []
-    if falta.any():
-        partes.append(
-            f"{fuente} trae {cuentas['periodos']} periodos y {referencia} "
-            f"{cuentas['periodos_referencia']}; {int(falta.sum())} instantes no coinciden"
-        )
-    if otra_duracion.any():
-        partes.append(f"{int(otra_duracion.sum())} periodos con otra duración")
-    if otro_precio.any():
-        maxima = (cruce["valor_ref"] - cruce["valor"]).abs()[otro_precio].max()
-        partes.append(f"{int(otro_precio.sum())} periodos con otro precio (máx. {maxima:.2f})")
-    return "; ".join(partes)
-
-
-def _vacio() -> pd.DataFrame:
-    return pd.DataFrame({"inicio": [], "duracion": [], "valor": []})

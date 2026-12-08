@@ -124,9 +124,9 @@ simulador-ingesta omie 2026-12-03 --zona PT --data-dir ./data-pt   # el portugu�
 
 Tener el mismo precio por tres caminos es la forma más barata de comprobar que
 la ingesta no se inventa nada. `validar` no descarga nada: cruza, día a día, lo
-ya guardado de REData y ESIOS con lo de OMIE. Para que un día cuadre tienen que
-coincidir los instantes, las duraciones y los precios, con una tolerancia de
-medio céntimo:
+ya guardado de REData y ESIOS con lo de OMIE. Compara sobre los periodos del
+mercado, igual que los lee el simulador: para que un día cuadre, cada periodo
+tiene que tener el mismo precio, con una tolerancia de medio céntimo:
 
 ```powershell
 simulador-ingesta validar 2026-10-01 2026-10-31
@@ -144,6 +144,16 @@ Ese es el resultado real de octubre de 2026, con el cambio de hora del día 25
 (100 cuartos) incluido. Si algo no cuadra, el informe lista cada periodo
 distinto en hora peninsular con los dos precios, y el comando termina con
 código 1. Un día que falta en alguna fuente cuenta como no validado.
+
+De enero a septiembre de 2025, REData y ESIOS dan cada hora repetida en cuatro
+cuartos, aunque el mercado casaba por horas. El cruce los agrupa en su hora,
+comprueba que los cuatro son iguales y lo indica en el resumen:
+
+```text
+  esios:  30 cuadra, 0 difiere, 0 sin datos, 0 inválido (30 agrupados en horas del mercado)
+```
+
+El porqué está en el [ADR-0002](docs/adr/0002-esios-como-fuente-de-precios-del-simulador.md).
 
 Los datos quedan en `DATA_DIR` (por defecto `./data`, fuera de Git):
 

@@ -13,6 +13,10 @@ Comportamientos de la API que el cliente asume (comprobados en noviembre de 2026
 - La granularidad depende de la fecha y no de ``time_trunc``: la serie 600 viene
   en cuartos de hora en 2025 y 2026, pero en horas en 2024. Por eso la duración
   de cada punto se deduce de los instantes.
+- **De enero a septiembre de 2025, esos cuartos son horas repetidas.** El
+  mercado casaba entonces por horas, y REE publica cada hora cuatro veces con el
+  mismo precio (comprobado contra OMIE el 1 de junio de 2025). Se guardan tal
+  cual llegan; ``dominio.precios`` los agrupa en horas al leerlos (ADR-0002).
 - Los errores llegan como JSON ``{"errors": [{"status", "title", "detail"}]}``,
   y pedir un día aún no publicado devuelve un 502.
 

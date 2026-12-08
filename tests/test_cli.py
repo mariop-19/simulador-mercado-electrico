@@ -235,7 +235,7 @@ def test_validar_sin_datos_sale_con_1(tmp_path, capsys):
     codigo = main(["validar", "2026-11-27", "--data-dir", str(tmp_path)])
 
     assert codigo == 1
-    assert "[sin datos]: redata no tiene el día" in capsys.readouterr().out
+    assert "[sin datos]: redata no tiene el 2026-11-27" in capsys.readouterr().out
 
 
 def test_validar_con_tolerancia_negativa_sale_con_2(tmp_path):
@@ -243,3 +243,25 @@ def test_validar_con_tolerancia_negativa_sale_con_2(tmp_path):
         main(["validar", "2026-11-27", "--tolerancia", "-1", "--data-dir", str(tmp_path)])
 
     assert salida.value.code == 2
+
+
+def test_validar_cuenta_los_dias_agrupados_de_2025(tmp_path, capsys):
+    dia = date(2025, 6, 1)
+    almacen = Almacen(tmp_path)
+    horarios = list(serie_omie(falso_omie.fichero(dia, falso_omie.UNA_HORA)).puntos)
+    cuartos = [
+        p.model_copy(update={"inicio": p.inicio + k * falso_omie.QUINCE_MIN}).model_copy(
+            update={"duracion": falso_omie.QUINCE_MIN}
+        )
+        for p in horarios
+        for k in range(4)
+    ]
+    almacen.guardar_dia("omie", "600", dia, tabla("omie", "600", "ES", "EUR/MWh", horarios))
+    almacen.guardar_dia("esios", "600", dia, tabla("esios", "600", "ES", "EUR/MWh", cuartos))
+
+    codigo = main(["validar", "2025-06-01", "--fuente", "esios", "--data-dir", str(tmp_path)])
+
+    assert codigo == 0
+    assert "esios: 1 cuadra, 0 difiere, 0 sin datos, 0 inválido (1 agrupados" in (
+        capsys.readouterr().out
+    )
