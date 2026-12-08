@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from simulador.dominio.canonico import duracion_del_dia, limites_del_dia
+from simulador.dominio.canonico import HORA_PENINSULAR, duracion_del_dia, limites_del_dia
 
 # Primer día en que el mercado diario casa por cuartos de hora.
 INICIO_CUARTOHORARIO = date(2025, 10, 1)
@@ -46,6 +46,20 @@ class Periodo:
     def fin(self) -> datetime:
         """Cuándo acaba el periodo, que es cuando empieza el siguiente."""
         return self.inicio + self.duracion
+
+    @property
+    def horas(self) -> float:
+        """La duración en horas: 1.0 o 0.25. Pasa de MW a MWh (energía = potencia · horas)."""
+        return self.duracion / HORA
+
+    @property
+    def inicio_peninsular(self) -> datetime:
+        """El inicio en hora peninsular, para mostrarlo en los mensajes.
+
+        Lleva el desfase (``+01:00`` o ``+02:00``), que es lo que distingue las
+        dos 02:00 del día del cambio de hora de octubre.
+        """
+        return self.inicio.astimezone(HORA_PENINSULAR)
 
 
 def duracion_de_los_periodos(dia: date) -> timedelta:

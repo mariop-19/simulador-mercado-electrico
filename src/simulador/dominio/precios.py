@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from simulador.dominio.calendario import Periodo, periodos_del_dia
-from simulador.dominio.canonico import HORA_PENINSULAR, Punto, cubre_el_dia
+from simulador.dominio.canonico import Punto, cubre_el_dia
 
 # Diferencia máxima entre los precios que se agrupan en un mismo periodo. Son el
 # mismo número publicado varias veces, así que deberían ser idénticos; el margen
@@ -117,7 +117,7 @@ def al_calendario(dia: date, puntos: Sequence[Punto]) -> PreciosDia:
             dentro.append(float(punto.valor))
             i += 1
         if max(dentro) - min(dentro) > TOLERANCIA_AGRUPADO:
-            hora = periodo.inicio.astimezone(HORA_PENINSULAR).isoformat(timespec="minutes")
+            hora = periodo.inicio_peninsular.isoformat(timespec="minutes")
             distintos = ", ".join(f"{v:.2f}" for v in dentro)
             raise NoEncajaEnElCalendario(
                 f"El periodo de {hora} junta precios distintos ({distintos}): no son una "

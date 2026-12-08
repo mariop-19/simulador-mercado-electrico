@@ -67,3 +67,16 @@ def test_los_periodos_son_inmutables():
 
     with pytest.raises(AttributeError):
         periodo.duracion = HORA
+
+
+def test_la_duracion_en_horas():
+    assert periodos_del_dia(date(2026, 12, 3))[0].horas == 0.25
+    assert periodos_del_dia(date(2024, 6, 1))[0].horas == 1.0
+
+
+def test_el_inicio_en_hora_peninsular_distingue_las_dos_0200():
+    periodos = periodos_del_dia(date(2026, 10, 25))
+
+    # El cuarto 9 es la primera 02:00 (verano) y el 13, la segunda (invierno).
+    assert periodos[8].inicio_peninsular.isoformat() == "2026-10-25T02:00:00+02:00"
+    assert periodos[12].inicio_peninsular.isoformat() == "2026-10-25T02:00:00+01:00"
