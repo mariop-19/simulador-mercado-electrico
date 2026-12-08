@@ -1,14 +1,24 @@
-"""Configuración del proyecto, leída de variables de entorno o del fichero ``.env``.
+"""Configuración del proyecto. Hay dos, porque son cosas distintas:
 
-``.env`` nunca entra en Git (está en ``.gitignore``); ``.env.example`` muestra
-qué variables existen. Una variable de entorno de verdad tiene prioridad sobre
-lo que diga ``.env``.
+- ``Ajustes``: dónde están las cosas y las credenciales, de variables de entorno
+  o del fichero ``.env``. ``.env`` nunca entra en Git (está en ``.gitignore``);
+  ``.env.example`` muestra qué variables existen. Una variable de entorno de
+  verdad tiene prioridad sobre lo que diga ``.env``.
+- ``Configuracion``: las reglas del simulador (la batería), del fichero
+  ``config/simulador.toml``, que sí está en Git. Forman parte de los resultados:
+  dos backtests solo se comparan si usan la misma.
 """
 
+import tomllib
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from simulador.dominio.bateria import ParametrosBateria
+
+# Dónde está la configuración del simulador, relativo a la raíz del proyecto.
+RUTA_CONFIGURACION = Path("config/simulador.toml")
 
 
 class Ajustes(BaseSettings):
@@ -34,3 +44,36 @@ class Ajustes(BaseSettings):
     # usar el token hay que pedirlo a propósito con ``.get_secret_value()``, así
     # que no se cuela en un log por descuido.
     esios_token: SecretStr = SecretStr("")
+
+
+class ErrorDeConfiguracion(Exception):
+    """El fichero de configuración no existe, no es TOML válido o tiene valores imposibles."""
+
+
+class Configuracion(BaseModel):
+    """Las reglas del simulador. Cada sección del fichero TOML es un atributo.
+
+    Sin argumentos tiene los valores del diseño. Una sección que falta en el
+    fichero toma sus valores por defecto; una sección o una clave que no existe
+    es un error.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    bateria: ParametrosBateria = ParametrosBateria()
+
+
+def leer_configuracion(ruta: Path = RUTA_CONFIGURACION) -> Configuracion:
+    """Lee la configuración del simulador de un fichero TOML.
+
+    Raises:
+        ErrorDeConfiguracion: con la ruta y lo que falla.
+    """
+    try:
+        with Path(ruta).open("rb") as fichero:
+            datos = tomllib.load(fichero)
+        return Configuracion.model_validate(datos)
+    except FileNotFoundError as e:
+        raise ErrorDeConfiguracion(f"No existe el fichero de configuración {ruta}") from e
+    except (tomllib.TOMLDecodeError, ValidationError) as e:
+        raise ErrorDeConfiguracion(f"{ruta} no es una configuración válida: {e}") from e

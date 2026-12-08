@@ -39,6 +39,12 @@ mismo resultado. Si no, hay un dato que cambia o una estrategia que mira el futu
 | Eficiencia ida y vuelta | 88 % |
 | Estado de carga permitido | 10 % – 90 % |
 | Límite de uso | 1 ciclo completo al día |
+| Coste de degradación | 0 €/MWh |
+
+Los valores están en [config/simulador.toml](config/simulador.toml). Las reglas que los usan
+(eficiencia simétrica, días que empiezan y acaban en el 10 %, programas que se aceptan o se
+rechazan enteros) están en el [ADR-0004](docs/adr/0004-modelo-de-bateria-y-programa.md).
+Dos backtests solo se comparan si usan la misma configuración.
 
 ## Stack
 
@@ -69,6 +75,7 @@ src/simulador/
   estrategias/  implementaciones del contrato Estrategia
   backtest/     motor de backtest y liquidación
   api/          FastAPI
+config/           reglas del simulador: los parámetros de la batería
 infra/terraform/  infraestructura como código
 docs/adr/         registro de decisiones de arquitectura
 tests/            pytest

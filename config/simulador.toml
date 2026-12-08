@@ -1,0 +1,14 @@
+# Configuracion del simulador (ADR-0004).
+#
+# Son reglas de juego, no los datos de una bateria real. Los resultados de dos
+# backtests solo se comparan si usan la misma configuracion: cambiar cualquier
+# numero cambia tambien lo que puede hacer el oraculo (ADR-0001).
+
+[bateria]
+potencia_mw = 1.0                 # al cargar y al descargar
+capacidad_mwh = 2.0
+eficiencia_ida_vuelta = 0.88      # se pierde la raiz, ~93,8 %, en cada sentido
+estado_carga_min = 0.10           # fraccion de la capacidad: 0,2 MWh
+estado_carga_max = 0.90           # 1,8 MWh
+ciclos_por_dia = 1.0              # 1,6 MWh pueden salir de la bateria al dia
+coste_degradacion_eur_mwh = 0.0   # por MWh vendido
