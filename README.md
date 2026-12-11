@@ -48,7 +48,7 @@ Dos backtests solo se comparan si usan la misma configuración.
 
 ## Stack
 
-Python 3.12 · httpx · pandas · pydantic · FastAPI · pytest · Docker
+Python 3.12 · httpx · pandas · pydantic · SciPy · FastAPI · pytest · Docker
 AWS serverless (Lambda, DynamoDB, S3, EventBridge Scheduler) · Terraform · GitHub Actions · Streamlit
 
 ## Fuentes de datos
