@@ -19,6 +19,10 @@ de ``dominio.calendario``:
 
 Es una función pura: no lee ficheros ni sabe de ninguna fuente. El almacén la
 usa para servir los precios de un día (``Almacen.precios_del_dia``).
+
+``trasladar`` hace lo contrario de mirar hacia atrás: pone los precios de un día
+sobre el calendario de otro, para las previsiones que suponen que un día se
+parecerá a uno anterior.
 """
 
 from __future__ import annotations
@@ -133,3 +137,42 @@ def _texto(duracion: timedelta) -> str:
     """``15 min`` o ``1 h``, para los mensajes."""
     minutos = int(duracion.total_seconds() // 60)
     return f"{minutos // 60} h" if minutos % 60 == 0 else f"{minutos} min"
+
+
+def trasladar(origen: PreciosDia, dia: date) -> tuple[float, ...]:
+    """Los precios de ``origen`` puestos sobre el calendario de ``dia``, por la hora del reloj.
+
+    Para cada periodo de ``dia`` toma el precio del periodo de ``origen`` que
+    contiene la misma hora peninsular. Es lo que necesita una previsión del tipo
+    «mañana será como hoy» cuando los dos días no tienen los mismos periodos:
+
+    - ``origen`` horario y ``dia`` de cuartos (el 1 de octubre de 2025): cada
+      hora se repite en sus cuatro cuartos.
+    - ``dia`` de 25 horas: las dos 02:00 toman el precio de las 02:00 de ``origen``.
+    - ``dia`` de 23 horas: las 02:00 de ``origen`` no se usan.
+    - ``origen`` de 25 horas: de las dos 02:00, se usa la primera.
+    - ``origen`` de 23 horas: a ``dia`` le faltan las 02:00, y toma el periodo
+      anterior que sí tiene ``origen`` (el de la 01:45 o la 01:00).
+    """
+    # Cada periodo de ``origen`` como (minuto del reloj en que empieza, minutos
+    # que dura, precio), en orden: ante dos con la misma hora, gana el primero.
+    tramos = [
+        (_minuto_del_reloj(periodo), periodo.duracion // timedelta(minutes=1), valor)
+        for periodo, valor in zip(origen.periodos, origen.valores, strict=True)
+    ]
+    precios = []
+    for periodo in periodos_del_dia(dia):
+        minuto = _minuto_del_reloj(periodo)
+        contiene = next((v for ini, dur, v in tramos if ini <= minuto < ini + dur), None)
+        if contiene is None:
+            # La hora no existe en ``origen`` (se la saltó el cambio de hora de
+            # marzo): el último periodo que empieza antes.
+            contiene = max((t for t in tramos if t[0] <= minuto), key=lambda t: t[0])[2]
+        precios.append(contiene)
+    return tuple(precios)
+
+
+def _minuto_del_reloj(periodo: Periodo) -> int:
+    """Los minutos desde las 00:00 peninsulares que marca el reloj al empezar ``periodo``."""
+    local = periodo.inicio_peninsular
+    return local.hour * 60 + local.minute

@@ -1,5 +1,6 @@
 """Ayudas para los tests del simulador: programas y precios de un día hechos a mano."""
 
+import random
 from collections.abc import Callable
 from datetime import date
 
@@ -50,4 +51,30 @@ def precios(dia: date, por_hora: Callable[[int], float] = lambda hora: 50.0) -> 
     valores = tuple(
         float(por_hora(h)) for h in range(24) for _ in range(n * h // 24, n * (h + 1) // 24)
     )
+    return PreciosDia(dia=dia, periodos=periodos, valores=valores)
+
+
+def valle_y_pico(valle: float = 10.0, pico: float = 120.0, resto: float = 50.0):
+    """Para ``precios``: ``valle`` de 11:00 a 13:00, ``pico`` de 19:00 a 21:00 y ``resto``
+    el resto del día. Con los valores por defecto, el ciclo óptimo gana 163,06 €."""
+    return lambda hora: valle if hora in (11, 12) else pico if hora in (19, 20) else resto
+
+
+def aleatorios(dia: date) -> PreciosDia:
+    """Precios entre −50 y 250 €/MWh, distintos cada día pero siempre los mismos para un día."""
+    rnd = random.Random(dia.toordinal())
+    periodos = periodos_del_dia(dia)
+    valores = tuple(rnd.uniform(-50.0, 250.0) for _ in periodos)
+    return PreciosDia(dia=dia, periodos=periodos, valores=valores)
+
+
+def por_reloj(dia: date, por_hora: Callable[[int], float]) -> PreciosDia:
+    """Como ``precios``, pero ``por_hora(h)`` se aplica a la hora h del reloj peninsular.
+
+    En los días de cambio de hora no es lo mismo: el 25 de octubre de 2026, las
+    11:00 del reloj son el cuarto 48, no el 44. Con esta, dos días con la misma
+    ``por_hora`` son iguales hora a hora aunque tengan distinto número de periodos.
+    """
+    periodos = periodos_del_dia(dia)
+    valores = tuple(float(por_hora(p.inicio_peninsular.hour)) for p in periodos)
     return PreciosDia(dia=dia, periodos=periodos, valores=valores)
