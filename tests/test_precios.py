@@ -1,4 +1,4 @@
-"""Tests de los precios sobre el calendario del mercado: el agrupado y la lectura del almacén."""
+"""Tests de los precios sobre el calendario del mercado: el agrupado, el traslado y el almacén."""
 
 from datetime import date, timedelta
 
@@ -14,6 +14,7 @@ from simulador.dominio.precios import (
     PreciosDia,
     SinPrecios,
     al_calendario,
+    trasladar,
 )
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.comun import PuntoPrecio
@@ -163,3 +164,63 @@ def test_un_dia_guardado_con_huecos(almacen):
 
     with pytest.raises(NoCubreElDia):
         almacen.precios_del_dia("esios", "600", "ES", dia)
+
+
+# --- trasladar ----------------------------------------------------------------
+
+
+def numerados(dia: date) -> PreciosDia:
+    """Un día cuyo precio es el número de periodo: 0, 1, 2… Así se ve de dónde sale cada uno."""
+    periodos = periodos_del_dia(dia)
+    return PreciosDia(
+        dia=dia, periodos=periodos, valores=tuple(float(k) for k in range(len(periodos)))
+    )
+
+
+def test_con_el_mismo_calendario_trasladar_copia():
+    assert trasladar(numerados(date(2026, 12, 2)), date(2026, 12, 3)) == tuple(
+        map(float, range(96))
+    )
+
+
+def test_de_horas_a_cuartos_repite_cada_hora_cuatro_veces():
+    # El 30 de septiembre de 2025 es horario y el 1 de octubre, de cuartos.
+    traslado = trasladar(numerados(date(2025, 9, 30)), date(2025, 10, 1))
+
+    assert traslado == tuple(float(k // 4) for k in range(96))
+
+
+def test_a_un_dia_de_25_horas_las_dos_0200_toman_las_0200():
+    # El 25 de octubre de 2026 tiene 100 cuartos: los 8-11 son la primera 02:00 y
+    # los 12-15, la segunda. Las dos toman los cuartos 8-11 del día anterior.
+    traslado = trasladar(numerados(date(2026, 10, 24)), date(2026, 10, 25))
+
+    assert len(traslado) == 100
+    assert traslado[8:12] == traslado[12:16] == (8.0, 9.0, 10.0, 11.0)
+    assert traslado[16] == 12.0  # 03:00
+    assert traslado[-1] == 95.0  # 23:45
+
+
+def test_a_un_dia_de_23_horas_se_salta_las_0200():
+    # El 29 de marzo de 2026 pasa de las 01:45 a las 03:00: los cuartos 8-11 del
+    # día anterior (02:00-02:45) no se usan.
+    traslado = trasladar(numerados(date(2026, 3, 28)), date(2026, 3, 29))
+
+    assert traslado == tuple(float(k) for k in [*range(8), *range(12, 96)])
+
+
+def test_desde_un_dia_de_25_horas_usa_la_primera_0200():
+    traslado = trasladar(numerados(date(2026, 10, 25)), date(2026, 10, 26))
+
+    assert traslado[8:12] == (8.0, 9.0, 10.0, 11.0)  # la primera 02:00, no la 12-15
+    assert traslado[12] == 16.0  # 03:00, ya después de la hora repetida
+    assert traslado[-1] == 99.0
+
+
+def test_desde_un_dia_de_23_horas_las_0200_toman_el_periodo_anterior():
+    # El 29 de marzo de 2026 no tiene 02:00: el 30, sus cuatro cuartos toman el de
+    # las 01:45 (el 7).
+    traslado = trasladar(numerados(date(2026, 3, 29)), date(2026, 3, 30))
+
+    assert traslado[7:12] == (7.0, 7.0, 7.0, 7.0, 7.0)
+    assert traslado[12] == 8.0  # 03:00
