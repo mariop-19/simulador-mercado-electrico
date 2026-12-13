@@ -71,6 +71,32 @@ class Resultados:
         return metricas(self.dias, self.periodos, self.bateria, self.estrategias)
 
 
+@dataclass(frozen=True)
+class Ejecucion:
+    """La ficha de un backtest guardado: su carpeta y su ``ejecucion.json``.
+
+    Sirve para saber qué hay sin leer los Parquet, que es lo que cuesta: el
+    rango, la fuente, las estrategias y las reglas de la batería están en la
+    ficha. Para las tablas, ``cargar()``.
+    """
+
+    carpeta: Path
+    datos: dict
+
+    @property
+    def nombre(self) -> str:
+        """El nombre de la carpeta, que identifica la ejecución.
+
+        Por ejemplo ``20261213T105803Z_2025-10-01_2026-12-12``: el instante en
+        que se lanzó y el rango simulado.
+        """
+        return self.carpeta.name
+
+    def cargar(self) -> Resultados:
+        """Lee sus tablas."""
+        return cargar(self.carpeta)
+
+
 def cargar(carpeta: Path) -> Resultados:
     """Lee un backtest guardado por ``backtest.resultados.guardar``."""
     carpeta = Path(carpeta)
@@ -82,19 +108,52 @@ def cargar(carpeta: Path) -> Resultados:
     )
 
 
+def ejecuciones(raiz: Path) -> list[Ejecucion]:
+    """Los backtests guardados bajo ``raiz/resultados``, del más reciente al más antiguo.
+
+    El nombre de cada carpeta empieza por el instante de la ejecución, así que
+    ordenar por nombre es ordenar por fecha. Una carpeta sin ``ejecucion.json``
+    —una ejecución que se quedó a medias— no cuenta como ejecución guardada.
+
+    Es la lista que servirá ``GET /resultados``: saber dónde se guardan los
+    backtests es de este módulo, no de la API.
+    """
+    carpetas = sorted((Path(raiz) / "resultados").glob("*"), reverse=True)
+    guardadas = []
+    for carpeta in carpetas:
+        ficha = carpeta / "ejecucion.json"
+        if not (carpeta.is_dir() and ficha.is_file()):
+            continue
+        guardadas.append(Ejecucion(carpeta, json.loads(ficha.read_text(encoding="utf-8"))))
+    return guardadas
+
+
+def ejecucion(raiz: Path, nombre: str) -> Ejecucion:
+    """La ejecución guardada que se llama ``nombre``.
+
+    La busca en la lista en vez de construir la ruta con el nombre: así uno que
+    venga de fuera —de una petición a la API, por ejemplo— no puede señalar a
+    nada fuera de ``raiz/resultados``.
+
+    Raises:
+        FileNotFoundError: si no hay ninguna que se llame así.
+    """
+    for guardada in ejecuciones(raiz):
+        if guardada.nombre == nombre:
+            return guardada
+    raise FileNotFoundError(f"No hay ningún backtest guardado que se llame {nombre!r}")
+
+
 def ultima_ejecucion(raiz: Path) -> Path:
     """La carpeta del último backtest guardado bajo ``raiz/resultados``.
-
-    El nombre de cada carpeta empieza por el instante de la ejecución, así que la
-    última en orden alfabético es la más reciente.
 
     Raises:
         FileNotFoundError: si no hay ninguno.
     """
-    carpetas = sorted(p for p in (Path(raiz) / "resultados").glob("*") if p.is_dir())
-    if not carpetas:
+    guardadas = ejecuciones(raiz)
+    if not guardadas:
         raise FileNotFoundError(f"No hay ningún backtest guardado en {Path(raiz) / 'resultados'}")
-    return carpetas[-1]
+    return guardadas[0].carpeta
 
 
 def metricas(

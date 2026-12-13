@@ -1,35 +1,17 @@
 """Tests del comando de backtest y de cómo guarda los resultados, con un almacén de prueba."""
 
 import json
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time
 
 import pandas as pd
 import pytest
-from ayudas import aleatorios
+from ayudas import aleatorios, llenar
 
 from simulador.backtest.__main__ import _euros, _porcentaje, main
 from simulador.backtest.motor import ejecutar
 from simulador.backtest.resultados import Fuente, guardar
 from simulador.dominio.bateria import Bateria, ParametrosBateria
-from simulador.dominio.canonico import tabla
 from simulador.estrategias.reposo import Reposo
-from simulador.ingesta.almacen import Almacen
-from simulador.ingesta.comun import PuntoPrecio
-
-
-def llenar(raiz, desde, hasta, fuente="esios", faltan=()):
-    """Guarda precios aleatorios de ``desde`` a ``hasta`` en el almacén de ``raiz``."""
-    almacen = Almacen(raiz)
-    dia = desde
-    while dia <= hasta:
-        if dia not in faltan:
-            precios = aleatorios(dia)
-            puntos = [
-                PuntoPrecio(inicio=p.inicio, duracion=p.duracion, valor=v)
-                for p, v in zip(precios.periodos, precios.valores, strict=True)
-            ]
-            almacen.guardar_dia(fuente, "600", dia, tabla(fuente, "600", "ES", "EUR/MWh", puntos))
-        dia += timedelta(days=1)
 
 
 def resultados(raiz):
