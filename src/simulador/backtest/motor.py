@@ -58,16 +58,6 @@ class ResultadoDia:
 
 
 @dataclass(frozen=True)
-class FilaResumen:
-    """El resultado de una estrategia en todo el rango."""
-
-    estrategia: str
-    beneficio_eur: float
-    captura: float | None  # None si no hay oráculo o el oráculo no ganó nada
-    incidencias: int
-
-
-@dataclass(frozen=True)
 class Backtest:
     """El resultado de un backtest.
 
@@ -134,29 +124,6 @@ class Backtest:
             )
         ]
         return pd.DataFrame(filas, columns=_COLUMNAS_PERIODOS)
-
-    def resumen(self) -> list[FilaResumen]:
-        """El beneficio y el % de captura de cada estrategia en todo el rango.
-
-        El % de captura es el cociente de las sumas (ADR-0001): beneficio de la
-        estrategia entre beneficio del oráculo, en los mismos días.
-        """
-        totales = {nombre: [] for nombre in self.estrategias}
-        incidencias = dict.fromkeys(self.estrategias, 0)
-        for r in self.resultados:
-            totales[r.estrategia].append(r.liquidacion.beneficio_eur)
-            incidencias[r.estrategia] += not r.liquidacion.valido
-        suma = {nombre: math.fsum(v) for nombre, v in totales.items()}
-        techo = suma.get(Oraculo.nombre)
-        return [
-            FilaResumen(
-                estrategia=nombre,
-                beneficio_eur=suma[nombre],
-                captura=suma[nombre] / techo if techo else None,
-                incidencias=incidencias[nombre],
-            )
-            for nombre in self.estrategias
-        ]
 
 
 _COLUMNAS_DIAS = [

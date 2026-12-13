@@ -24,10 +24,12 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
+from simulador.backtest.metricas import metricas
 from simulador.backtest.motor import Backtest, LectorConCache, ejecutar
 from simulador.backtest.resultados import Fuente, guardar
 from simulador.config import (
@@ -36,7 +38,7 @@ from simulador.config import (
     ErrorDeConfiguracion,
     leer_configuracion,
 )
-from simulador.dominio.bateria import Bateria
+from simulador.dominio.bateria import Bateria, ParametrosBateria
 from simulador.dominio.foto import DIAS_DE_HISTORIA, HORA_DE_CIERRE
 from simulador.estrategias.registro import ESTRATEGIAS, crear
 from simulador.ingesta.almacen import Almacen
@@ -98,7 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.dias_de_historia,
             HORA_DE_CIERRE,
         )
-    print(_informe(backtest, fuente, carpeta))
+    print(_informe(backtest, fuente, configuracion.bateria, carpeta))
     return 0 if backtest.dias_simulados else 1
 
 
@@ -151,7 +153,9 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _informe(backtest: Backtest, fuente: Fuente, carpeta: Path | None) -> str:
+def _informe(
+    backtest: Backtest, fuente: Fuente, bateria: ParametrosBateria, carpeta: Path | None
+) -> str:
     """El resumen que se muestra al acabar."""
     dias = backtest.dias_simulados
     sin_precios = backtest.dias_sin_precios
@@ -161,18 +165,27 @@ def _informe(backtest: Backtest, fuente: Fuente, carpeta: Path | None) -> str:
         "",
     ]
     if dias:
-        filas = [("estrategia", "beneficio", "captura", "incidencias")]
-        for fila in backtest.resumen():
-            captura = "—" if fila.captura is None else _porcentaje(fila.captura)
+        tabla = metricas(backtest.dias(), backtest.periodos(), bateria, backtest.estrategias)
+        filas = [_CABECERA]
+        for nombre, m in tabla.iterrows():
             filas.append(
-                (fila.estrategia, _euros(fila.beneficio_eur), captura, str(fila.incidencias))
+                (
+                    str(nombre),
+                    _euros(m["beneficio_eur"]),
+                    _porcentaje(m["captura"]),
+                    _numero(m["error_prevision_eur_mwh"]),
+                    _euros(m["peor_racha_eur"]),
+                    _numero(m["ciclos"], 1),
+                    str(m["dias_con_perdidas"]),
+                    str(m["incidencias"]),
+                )
             )
-        anchos = [max(len(f[k]) for f in filas) for k in range(4)]
+        anchos = [max(len(f[k]) for f in filas) for k in range(len(_CABECERA))]
         for f in filas:
-            lineas.append(
-                f"{f[0]:<{anchos[0]}}   {f[1]:>{anchos[1]}}   {f[2]:>{anchos[2]}}   "
-                f"{f[3]:>{anchos[3]}}"
-            )
+            celdas = [f[0].ljust(anchos[0])] + [
+                c.rjust(a) for c, a in zip(f[1:], anchos[1:], strict=True)
+            ]
+            lineas.append("   ".join(celdas))
         lineas.append("")
 
     if sin_precios:
@@ -192,14 +205,35 @@ def _informe(backtest: Backtest, fuente: Fuente, carpeta: Path | None) -> str:
     return "\n".join(lineas).rstrip()
 
 
+_CABECERA = (
+    "estrategia",
+    "beneficio",
+    "captura",
+    "MAE €/MWh",
+    "peor racha",
+    "ciclos",
+    "días en pérdidas",
+    "incidencias",
+)
+
+
 def _euros(valor: float) -> str:
     """``120 345,12 €``: miles con espacio y decimales con coma."""
     return f"{valor:,.2f} €".replace(",", " ").replace(".", ",")
 
 
 def _porcentaje(valor: float) -> str:
-    """``88,9 %``."""
+    """``88,9 %``, o ``—`` si no está definido (sin oráculo, o el oráculo no ganó nada)."""
+    if math.isnan(valor):
+        return "—"
     return f"{valor * 100:.1f} %".replace(".", ",")
+
+
+def _numero(valor: float, decimales: int = 2) -> str:
+    """``37,97``, o ``—`` si no está definido (una estrategia que no prevé)."""
+    if math.isnan(valor):
+        return "—"
+    return f"{valor:,.{decimales}f}".replace(",", " ").replace(".", ",")
 
 
 if __name__ == "__main__":

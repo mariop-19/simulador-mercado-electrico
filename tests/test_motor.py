@@ -13,7 +13,6 @@ from simulador.dominio.estrategia import Decision
 from simulador.dominio.precios import SinPrecios
 from simulador.estrategias.horario_fijo import HorarioFijo
 from simulador.estrategias.oraculo import Oraculo
-from simulador.estrategias.persistencia import Persistencia
 from simulador.estrategias.registro import ESTRATEGIAS, crear
 from simulador.estrategias.reposo import Reposo
 
@@ -60,31 +59,6 @@ def test_un_resultado_por_estrategia_y_dia():
     assert dias["valido"].all()
     # 96 periodos por día y estrategia.
     assert len(backtest.periodos()) == 40 * 96
-
-
-def test_el_resumen_es_el_cociente_de_las_sumas():
-    backtest = simular()
-
-    dias = backtest.dias()
-    sumas = dias.groupby("estrategia")["beneficio_eur"].sum()
-    resumen = {f.estrategia: f for f in backtest.resumen()}
-    assert resumen["oraculo"].captura == 1.0
-    assert resumen["persistencia"].captura == pytest.approx(
-        sumas["persistencia"] / sumas["oraculo"]
-    )
-    assert resumen["reposo"].captura == 0.0
-    # Con precios aleatorios no hay valle solar: el horario fijo puede perder dinero.
-    assert resumen["horario_fijo"].captura == pytest.approx(
-        sumas["horario_fijo"] / sumas["oraculo"]
-    )
-    assert all(f.captura <= 1.0 for f in resumen.values())
-
-
-def test_sin_oraculo_no_hay_captura():
-    lector = Lector()
-    backtest = simular(lector=lector, estrategias=[Persistencia(), Reposo()])
-
-    assert all(f.captura is None for f in backtest.resumen())
 
 
 def test_el_error_de_prevision():
@@ -199,8 +173,7 @@ def test_una_estrategia_rota_es_una_incidencia_y_las_demas_siguen(estrategia, in
     assert rota["incidencia"].iloc[0] == incidencia
     otras = dias[dias["estrategia"] != estrategia.nombre]
     assert otras["valido"].all()
-    resumen = {f.estrategia: f for f in backtest.resumen()}
-    assert resumen[estrategia.nombre].incidencias == 10
+    assert len(rota) == 10
 
 
 def test_si_el_oraculo_falla_el_backtest_se_para():

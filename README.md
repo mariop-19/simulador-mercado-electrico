@@ -30,6 +30,22 @@ siguiente). Cuando salen los precios reales, el simulador las liquida.
 Prueba que nunca debe fallar: repetir la simulación de un día pasado da exactamente el
 mismo resultado. Si no, hay un dato que cambia o una estrategia que mira el futuro.
 
+## Estado: fase 2 terminada
+
+El simulador funciona en local de punta a punta: descarga los precios, los valida contra
+OMIE y simula las estrategias. Resultado del backtest del 1 de octubre de 2025 (el primer día
+del mercado cuartohorario) al 12 de diciembre de 2026, 438 días:
+
+| Estrategia | Beneficio | % de captura | Error de previsión |
+| --- | ---: | ---: | ---: |
+| Oráculo (techo) | 78 084 € | 100,0 % | 0 €/MWh |
+| Persistencia | 70 550 € | 90,4 % | 22,7 €/MWh |
+| Horario fijo | 61 567 € | 78,8 % | — |
+
+La persistencia captura el 96-99 % de abril a septiembre, cuando el valle solar se repite
+cada día, y cae al 60 % en diciembre y enero, cuando manda el viento. El análisis completo,
+con los gráficos, está en el [informe de la fase 2](notebooks/informe-fase-2.ipynb).
+
 ## El activo simulado
 
 | Parámetro | Valor inicial |
@@ -196,13 +212,13 @@ simulador-backtest 2026-10-01 2026-10-31 --config config/otra-bateria.toml --fue
 ```text
 Backtest del 2026-10-01 al 2026-10-31 · esios 600 ES · 31 días simulados
 
-estrategia      beneficio   captura   incidencias
-oraculo        8 977,88 €   100,0 %             0
-persistencia   7 978,22 €    88,9 %             0
-horario_fijo   7 626,87 €    85,0 %             0
-reposo             0,00 €     0,0 %             0
+estrategia      beneficio   captura   MAE €/MWh   peor racha   ciclos   días en pérdidas   incidencias
+oraculo        8 977,88 €   100,0 %        0,00       0,00 €     31,0                  0             0
+persistencia   8 271,67 €    92,1 %       38,08       0,00 €     31,0                  0             0
+horario_fijo   7 626,87 €    85,0 %           —       0,00 €     31,0                  0             0
+reposo             0,00 €     0,0 %           —       0,00 €      0,0                  0             0
 
-Resultados en data/resultados/20261213T095047Z_2026-10-01_2026-10-31
+Resultados en data/resultados/20261213T105253Z_2026-10-01_2026-10-31
 ```
 
 Ese es el resultado real de octubre de 2026. Las estrategias:
@@ -226,10 +242,21 @@ data/resultados/<ejecutado>_<inicio>_<fin>/
   ejecucion.json     rango, fuente, parámetros de la batería y commit del código
 ```
 
+El resumen también da el error de previsión (MAE), la peor racha (la mayor caída del
+beneficio acumulado), los ciclos equivalentes y los días con pérdidas. Las calcula
+`simulador.backtest.metricas`, que también usa el informe. Para abrirlo:
+
+```powershell
+pip install -e ".[notebook]"
+jupyter lab notebooks/informe-fase-2.ipynb
+```
+
 ## Documentación
 
 - [Diseño del proyecto](docs/diseno-del-proyecto.md) — alcance, arquitectura, roadmap y control de costes
 - [Decisiones de arquitectura (ADR)](docs/adr/)
+- [Arquitectura: diagramas C4 de contexto y contenedores](docs/arquitectura.md)
+- [Informe de la fase 2](notebooks/informe-fase-2.ipynb) — métricas y gráficos del backtest
 
 ## Atribución
 
