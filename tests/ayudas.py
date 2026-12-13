@@ -1,12 +1,16 @@
-"""Ayudas para los tests del simulador: programas y precios de un día hechos a mano."""
+"""Ayudas para los tests del simulador: programas, precios y almacenes de prueba."""
 
 import random
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
+from pathlib import Path
 
 from simulador.dominio.bateria import ParametrosBateria
 from simulador.dominio.calendario import periodos_del_dia
+from simulador.dominio.canonico import tabla
 from simulador.dominio.precios import PreciosDia
+from simulador.ingesta.almacen import Almacen
+from simulador.ingesta.comun import PuntoPrecio
 
 PARAMETROS = ParametrosBateria()
 
@@ -78,3 +82,22 @@ def por_reloj(dia: date, por_hora: Callable[[int], float]) -> PreciosDia:
     periodos = periodos_del_dia(dia)
     valores = tuple(float(por_hora(p.inicio_peninsular.hour)) for p in periodos)
     return PreciosDia(dia=dia, periodos=periodos, valores=valores)
+
+
+def llenar(raiz: Path, desde: date, hasta: date, fuente: str = "esios", faltan=()) -> None:
+    """Guarda en el almacén de ``raiz`` los precios de ``desde`` a ``hasta``.
+
+    Los días de ``faltan`` no se guardan: sirven para probar qué pasa con un día
+    que no está.
+    """
+    almacen = Almacen(raiz)
+    dia = desde
+    while dia <= hasta:
+        if dia not in faltan:
+            dados = aleatorios(dia)
+            puntos = [
+                PuntoPrecio(inicio=p.inicio, duracion=p.duracion, valor=v)
+                for p, v in zip(dados.periodos, dados.valores, strict=True)
+            ]
+            almacen.guardar_dia(fuente, "600", dia, tabla(fuente, "600", "ES", "EUR/MWh", puntos))
+        dia += timedelta(days=1)

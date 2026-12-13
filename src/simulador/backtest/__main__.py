@@ -29,85 +29,67 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from simulador.backtest.metricas import metricas
-from simulador.backtest.motor import Backtest, LectorConCache, ejecutar
-from simulador.backtest.resultados import Fuente, guardar
+from simulador.backtest.servicio import (
+    FUENTE_POR_DEFECTO,
+    SERIE_POR_FUENTE,
+    ZONA_POR_DEFECTO,
+    ErrorDePeticion,
+    Lanzamiento,
+    Peticion,
+    lanzar,
+)
 from simulador.config import (
     RUTA_CONFIGURACION,
-    Ajustes,
     ErrorDeConfiguracion,
     leer_configuracion,
 )
-from simulador.dominio.bateria import Bateria, ParametrosBateria
-from simulador.dominio.foto import DIAS_DE_HISTORIA, HORA_DE_CIERRE
-from simulador.estrategias.registro import ESTRATEGIAS, crear
-from simulador.ingesta.almacen import Almacen
-
-# La fuente de los precios del simulador y, de cada una, la serie del precio
-# spot. Por defecto ESIOS (ADR-0002); las otras sirven para comparar.
-SERIE_POR_FUENTE = {"esios": "600", "redata": "600", "omie": "600"}
-FUENTE_POR_DEFECTO = "esios"
+from simulador.dominio.foto import DIAS_DE_HISTORIA
+from simulador.estrategias.registro import ESTRATEGIAS
 
 # Cuántos días sin precios se muestran uno a uno en el resumen.
 DIAS_SIN_PRECIOS_MOSTRADOS = 5
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Punto de entrada. ``argv`` es para los tests; por defecto se leen los argumentos reales."""
+    """Punto de entrada. ``argv`` es para los tests; por defecto se leen los argumentos reales.
+
+    Solo traduce: de los argumentos a una ``Peticion``, y del ``Lanzamiento`` al
+    resumen. El trabajo lo hace ``backtest.servicio.lanzar``.
+    """
     parser = _parser()
     args = parser.parse_args(argv)
-    fin = args.fin or args.inicio
-    if fin < args.inicio:
-        parser.error(f"fin ({fin}) es anterior a inicio ({args.inicio})")
-    if args.dias_de_historia < 0:
-        parser.error(f"--dias-de-historia no puede ser negativo: {args.dias_de_historia}")
-    try:
-        configuracion = leer_configuracion(args.config)
-    except ErrorDeConfiguracion as error:
-        parser.error(str(error))
-
     logging.basicConfig(
         level=logging.INFO if args.detalle else logging.WARNING,
         format="%(levelname)s %(message)s",
     )
-    data_dir = args.data_dir or Ajustes().data_dir
-    almacen = Almacen(data_dir)
-    fuente = Fuente(args.fuente, SERIE_POR_FUENTE[args.fuente], args.zona)
-
-    # Una sola caché para el motor y el oráculo: cada día se lee una vez.
-    leer_precios = LectorConCache(
-        lambda dia: almacen.precios_del_dia(fuente.fuente, fuente.serie, fuente.zona, dia)
-    )
-
-    nombres = list(dict.fromkeys(args.estrategias or ESTRATEGIAS))
-    bateria = Bateria(configuracion.bateria)
-    backtest = ejecutar(
-        args.inicio,
-        fin,
-        crear(nombres, leer_precios),
-        bateria,
-        leer_precios,
-        args.dias_de_historia,
-    )
-
-    carpeta = None
-    if backtest.dias_simulados:
-        carpeta = guardar(
-            backtest,
-            data_dir,
-            fuente,
-            configuracion.bateria,
-            args.dias_de_historia,
-            HORA_DE_CIERRE,
+    try:
+        configuracion = leer_configuracion(args.config)
+        peticion = Peticion(
+            inicio=args.inicio,
+            fin=args.fin or args.inicio,
+            estrategias=tuple(args.estrategias or ()),
+            fuente=args.fuente,
+            zona=args.zona,
+            bateria=configuracion.bateria,
+            dias_de_historia=args.dias_de_historia,
+            data_dir=args.data_dir,
         )
-    print(_informe(backtest, fuente, configuracion.bateria, carpeta))
-    return 0 if backtest.dias_simulados else 1
+    except (ErrorDeConfiguracion, ErrorDePeticion) as error:
+        parser.error(str(error))  # termina con 2
+
+    lanzamiento = lanzar(peticion)
+    print(_informe(lanzamiento))
+    return 0 if lanzamiento.backtest.dias_simulados else 1
 
 
 def _parser() -> argparse.ArgumentParser:
+    estrategias = "\n".join(f"  {e.nombre:14} {e.descripcion}" for e in ESTRATEGIAS.values())
     parser = argparse.ArgumentParser(
         prog="python -m simulador.backtest",
         description="Simula las estrategias sobre los precios guardados y mide su % de captura.",
+        # El catálogo sale del registro, no de una lista escrita aquí a mano.
+        epilog=f"estrategias:\n{estrategias}",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("inicio", type=date.fromisoformat, help="primer día, AAAA-MM-DD")
     parser.add_argument(
@@ -129,7 +111,11 @@ def _parser() -> argparse.ArgumentParser:
         choices=list(SERIE_POR_FUENTE),
         help=f"de dónde salen los precios (por defecto, {FUENTE_POR_DEFECTO}; ADR-0002)",
     )
-    parser.add_argument("--zona", default="ES", help="zona de los precios (por defecto, ES)")
+    parser.add_argument(
+        "--zona",
+        default=ZONA_POR_DEFECTO,
+        help=f"zona de los precios (por defecto, {ZONA_POR_DEFECTO})",
+    )
     parser.add_argument(
         "--config",
         type=Path,
@@ -153,10 +139,9 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _informe(
-    backtest: Backtest, fuente: Fuente, bateria: ParametrosBateria, carpeta: Path | None
-) -> str:
+def _informe(lanzamiento: Lanzamiento) -> str:
     """El resumen que se muestra al acabar."""
+    backtest, fuente, carpeta = lanzamiento.backtest, lanzamiento.fuente, lanzamiento.carpeta
     dias = backtest.dias_simulados
     sin_precios = backtest.dias_sin_precios
     lineas = [
@@ -165,7 +150,7 @@ def _informe(
         "",
     ]
     if dias:
-        tabla = metricas(backtest.dias(), backtest.periodos(), bateria, backtest.estrategias)
+        tabla = lanzamiento.metricas()
         filas = [_CABECERA]
         for nombre, m in tabla.iterrows():
             filas.append(

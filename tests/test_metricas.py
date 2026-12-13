@@ -12,6 +12,8 @@ from simulador.backtest.metricas import (
     beneficio_acumulado,
     captura_por_mes,
     cargar,
+    ejecucion,
+    ejecuciones,
     error_de_prevision,
     metricas,
     peor_racha,
@@ -208,3 +210,74 @@ def test_cargar_lee_lo_que_guarda_el_backtest(tmp_path):
 def test_sin_ejecuciones_guardadas(tmp_path):
     with pytest.raises(FileNotFoundError, match="No hay ningún backtest"):
         ultima_ejecucion(tmp_path)
+
+    assert ejecuciones(tmp_path) == []
+
+
+# --- el catálogo de ejecuciones guardadas ------------------------------------
+
+
+def guardar_varias(raiz, cuantas, inicio=date(2026, 11, 1), fin=date(2026, 11, 2)) -> list[str]:
+    """Guarda ``cuantas`` ejecuciones de un reposo, una por hora, y devuelve sus nombres."""
+    backtest = ejecutar(inicio, fin, crear(["reposo"], aleatorios), Bateria(), aleatorios)
+    nombres = []
+    for k in range(cuantas):
+        carpeta = guardar(
+            backtest,
+            raiz,
+            Fuente("esios", "600", "ES"),
+            ParametrosBateria(),
+            14,
+            time(12),
+            ahora=datetime(2026, 12, 13, 10, 0, tzinfo=UTC) + timedelta(hours=k),
+        )
+        nombres.append(carpeta.name)
+    return nombres
+
+
+def test_las_ejecuciones_salen_de_la_mas_reciente_a_la_mas_antigua(tmp_path):
+    nombres = guardar_varias(tmp_path, 3)
+
+    guardadas = ejecuciones(tmp_path)
+
+    assert [e.nombre for e in guardadas] == list(reversed(nombres))
+    assert guardadas[0].carpeta == ultima_ejecucion(tmp_path)
+
+
+def test_la_ficha_dice_con_que_se_calculo_sin_leer_las_tablas(tmp_path):
+    guardar_varias(tmp_path, 1, date(2026, 11, 1), date(2026, 11, 2))
+
+    (guardada,) = ejecuciones(tmp_path)
+
+    assert guardada.datos["inicio"] == "2026-11-01"
+    assert guardada.datos["fin"] == "2026-11-02"
+    assert guardada.datos["estrategias"] == ["reposo"]
+    assert guardada.datos["bateria"] == ParametrosBateria().model_dump()
+    # Y las tablas siguen estando para quien las quiera.
+    assert len(guardada.cargar().dias) == 2
+
+
+def test_una_ejecucion_a_medias_no_cuenta(tmp_path):
+    """Una carpeta sin ejecucion.json es una ejecución que se cortó: no se lista."""
+    nombres = guardar_varias(tmp_path, 1)
+    (tmp_path / "resultados" / "20261213T120000Z_a_medias").mkdir()
+
+    guardadas = ejecuciones(tmp_path)
+
+    assert [e.nombre for e in guardadas] == nombres
+    assert ultima_ejecucion(tmp_path).name == nombres[0]
+
+
+def test_buscar_una_ejecucion_por_su_nombre(tmp_path):
+    nombres = guardar_varias(tmp_path, 2)
+
+    assert ejecucion(tmp_path, nombres[0]).nombre == nombres[0]
+
+
+@pytest.mark.parametrize("nombre", ["no-existe", "../../otra-carpeta", ""])
+def test_un_nombre_que_no_esta_guardado(tmp_path, nombre):
+    """Ni siquiera uno que sea una ruta: se busca en la lista, no se construye la ruta."""
+    guardar_varias(tmp_path, 1)
+
+    with pytest.raises(FileNotFoundError, match="No hay ningún backtest guardado"):
+        ejecucion(tmp_path, nombre)
