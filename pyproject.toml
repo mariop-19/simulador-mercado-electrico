@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 simulador-ingesta = "simulador.ingesta.__main__:main"
+simulador-backtest = "simulador.backtest.__main__:main"
 
 [project.optional-dependencies]
 api = ["fastapi>=0.111", "uvicorn[standard]>=0.30"]

@@ -180,6 +180,52 @@ están no se vuelven a pedir. Los que llegan incompletos (por ejemplo, mañana a
 de que REE lo publique) no se guardan y se piden en la siguiente ejecución. El
 comando termina con código 1 si alguna petición falla.
 
+## Simular las estrategias
+
+`simulador-backtest` recorre los días de un rango con los precios ya guardados
+(ESIOS por defecto, [ADR-0002](docs/adr/0002-esios-como-fuente-de-precios-del-simulador.md)).
+Cada día construye la foto de las 12:00 del día anterior, pide su programa a cada
+estrategia y lo liquida con los precios reales:
+
+```powershell
+simulador-backtest 2026-10-01 2026-10-31
+simulador-backtest 2026-10-01 2026-10-31 --estrategia oraculo --estrategia persistencia
+simulador-backtest 2026-10-01 2026-10-31 --config config/otra-bateria.toml --fuente omie
+```
+
+```text
+Backtest del 2026-10-01 al 2026-10-31 · esios 600 ES · 31 días simulados
+
+estrategia      beneficio   captura   incidencias
+oraculo        8 977,88 €   100,0 %             0
+persistencia   7 978,22 €    88,9 %             0
+horario_fijo   7 626,87 €    85,0 %             0
+reposo             0,00 €     0,0 %             0
+
+Resultados en data/resultados/20261213T095047Z_2026-10-01_2026-10-31
+```
+
+Ese es el resultado real de octubre de 2026. Las estrategias:
+
+| Estrategia | Qué hace |
+| --- | --- |
+| `oraculo` | Optimiza con los precios reales del día: hace trampa a propósito y marca el 100 % |
+| `persistencia` | Supone que mañana tendrá los precios de hoy y optimiza sobre eso |
+| `horario_fijo` | Carga de 11 a 15 y descarga de 19 a 23, sin mirar precios |
+| `reposo` | No hace nada: el suelo, 0 € |
+
+Un día sin precios no cuenta para ninguna estrategia; el resumen lo lista con el
+comando para descargarlo. Si una estrategia falla, ese día se liquida a 0 € con
+una incidencia y las demás siguen. Cada ejecución se guarda en su propia carpeta,
+sin pisar las anteriores:
+
+```text
+data/resultados/<ejecutado>_<inicio>_<fin>/
+  dias.parquet       una fila por estrategia y día: beneficio, incidencia, energía, error de previsión
+  periodos.parquet   una fila por estrategia, día y periodo: precio, orden, previsión, beneficio
+  ejecucion.json     rango, fuente, parámetros de la batería y commit del código
+```
+
 ## Documentación
 
 - [Diseño del proyecto](docs/diseno-del-proyecto.md) — alcance, arquitectura, roadmap y control de costes
