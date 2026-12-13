@@ -45,6 +45,8 @@ def test_simula_guarda_y_muestra_el_resumen(tmp_path, capsys):
     assert codigo == 0
     assert "Backtest del 2026-11-01 al 2026-11-05 · esios 600 ES · 5 días simulados" in salida
     assert "oraculo" in salida and "100,0 %" in salida
+    for columna in ("MAE €/MWh", "peor racha", "ciclos", "días en pérdidas", "incidencias"):
+        assert columna in salida
     (carpeta,) = resultados(tmp_path)
     assert f"Resultados en {carpeta}" in salida
     assert carpeta.name.endswith("_2026-11-01_2026-11-05")

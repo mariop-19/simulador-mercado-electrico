@@ -98,19 +98,19 @@ Las tareas de cada fase, para ir marcándolas. La fase 0 está en *Primeros paso
 
 ### Fase 1 · Datos en local
 
-- [ ] Cliente de REData que descarga precios de un rango de fechas y los guarda en Parquet
-- [ ] Cliente de ESIOS con el token en un fichero `.env` que nunca entra en Git
-- [ ] Normalizar ambas fuentes al modelo canónico, en UTC
-- [ ] Validar: 96 cuartos por día (92 o 100 en cambio de hora), sin huecos ni duplicados
-- [ ] Cruzar un mes de datos con los ficheros de OMIE
+- [x] Cliente de REData que descarga precios de un rango de fechas y los guarda en Parquet
+- [x] Cliente de ESIOS con el token en un fichero `.env` que nunca entra en Git
+- [x] Normalizar ambas fuentes al modelo canónico, en UTC
+- [x] Validar: 96 cuartos por día (92 o 100 en cambio de hora), sin huecos ni duplicados
+- [x] Cruzar un mes de datos con los ficheros de OMIE
 
 ### Fase 2 · Simulador y backtest
 
-- [ ] Clase `Bateria` con sus límites y su estado de carga
-- [ ] Contrato `Estrategia` y las estrategias 0, 1 y 2
-- [ ] Motor de backtest que recorre días y congela la foto a las 12:00 de D-1
-- [ ] Liquidación, métricas e informe en un notebook
-- [ ] Tests con pytest, incluido el de repetir un día y obtener lo mismo
+- [x] Clase `Bateria` con sus límites y su estado de carga
+- [x] Contrato `Estrategia` y las estrategias 0, 1 y 2
+- [x] Motor de backtest que recorre días y congela la foto a las 12:00 de D-1
+- [x] Liquidación, métricas e informe en un notebook
+- [x] Tests con pytest, incluido el de repetir un día y obtener lo mismo
 
 ### Fase 3 · Tu propia API
 
