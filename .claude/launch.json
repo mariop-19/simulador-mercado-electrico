@@ -1,0 +1,18 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-m",
+        "uvicorn",
+        "simulador.api.app:crear_app",
+        "--factory",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    }
+  ]
+}

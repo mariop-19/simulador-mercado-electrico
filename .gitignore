@@ -48,6 +48,8 @@ crash.log
 !.vscode/settings.json
 !.vscode/extensions.json
 !.vscode/launch.json
+# Lo mismo con Claude Code: el lanzador del proyecto si, los permisos locales no.
+.claude/settings.local.json
 .idea/
 Thumbs.db
 desktop.ini
