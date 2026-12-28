@@ -12,7 +12,7 @@
 import tomllib
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from simulador.dominio.bateria import ParametrosBateria
@@ -50,6 +50,28 @@ class ErrorDeConfiguracion(Exception):
     """El fichero de configuración no existe, no es TOML válido o tiene valores imposibles."""
 
 
+class ParametrosApi(BaseModel):
+    """Los topes de la API (ADR-0005). No son reglas del simulador.
+
+    Cambiarlos no cambia ningún resultado: no entran en ``ejecucion.json`` y dos
+    backtests con topes distintos siguen siendo comparables. Están en el fichero,
+    y no escritos en el código de los endpoints, para poder subirlos sin tocar
+    código cuando una medida diga que se pueden subir.
+
+    Atributos:
+        dias_max_backtest: días como mucho en un ``POST /backtests``. Con 92 (un
+            trimestre) el peor caso medido son unos 10 s, dentro de los 60 s de
+            timeout que el diseño fija para una Lambda.
+        dias_max_precios: días como mucho en un ``GET /precios``. Con 31, unos
+            3.000 periodos por respuesta.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    dias_max_backtest: int = Field(default=92, ge=1)
+    dias_max_precios: int = Field(default=31, ge=1)
+
+
 class Configuracion(BaseModel):
     """Las reglas del simulador. Cada sección del fichero TOML es un atributo.
 
@@ -61,6 +83,7 @@ class Configuracion(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     bateria: ParametrosBateria = ParametrosBateria()
+    api: ParametrosApi = ParametrosApi()
 
 
 def leer_configuracion(ruta: Path = RUTA_CONFIGURACION) -> Configuracion:

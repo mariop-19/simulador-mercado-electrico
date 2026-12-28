@@ -12,3 +12,10 @@ estado_carga_min = 0.10           # fraccion de la capacidad: 0,2 MWh
 estado_carga_max = 0.90           # 1,8 MWh
 ciclos_por_dia = 1.0              # 1,6 MWh pueden salir de la bateria al dia
 coste_degradacion_eur_mwh = 0.0   # por MWh vendido
+
+# Topes de la API (ADR-0005). No son reglas del simulador: cambiarlos no cambia
+# ningun resultado y no entran en ejecucion.json.
+
+[api]
+dias_max_backtest = 92            # un trimestre; el peor caso medido son unos 10 s
+dias_max_precios = 31             # un mes, unos 3.000 periodos por respuesta
