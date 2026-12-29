@@ -16,10 +16,12 @@ Se numeran de forma consecutiva y no se reutilizan números. Usa
 | [0004](0004-modelo-de-bateria-y-programa.md) | Batería con eficiencia simétrica, días independientes que empiezan y acaban vacíos, y programas que se aceptan o se rechazan enteros | aceptada |
 | [0005](0005-backtests-sincronos-con-el-rango-acotado.md) | El `POST /backtests` corre el backtest durante la petición y acota el rango a un trimestre | aceptada |
 | [0006](0006-la-api-lee-por-un-puerto-no-del-disco.md) | La API lee por un puerto inyectado, no del sistema de ficheros, para que la fase 4 cambie la implementación y no los endpoints | aceptada |
+| [0007](0007-serverless-en-vez-de-una-maquina-encendida.md) | En la nube todo corre en Lambda, solo mientras hay trabajo, y no en una máquina siempre encendida | aceptada |
+| [0008](0008-dynamodb-con-un-item-por-serie-y-dia.md) | Los precios van a DynamoDB con un item por serie y día, para que un día esté entero o no esté | aceptada |
+| [0009](0009-terraform-en-dos-carpetas-y-despliegue-con-oidc.md) | La infraestructura va en Terraform; GitHub despliega con OIDC, pero los permisos solo se cambian a mano | aceptada |
+| [0010](0010-la-ingesta-se-empaqueta-en-un-zip-sin-pandas.md) | La Lambda de ingesta es un zip sin pandas ni pyarrow, que pasan a ser cosa del almacén de disco | aceptada |
 
-Decisiones que ya están sobre la mesa y merecen un ADR:
+Decisiones que ya están sobre la mesa y merecen un ADR, las dos en la fase 5:
 
-- Serverless frente a una máquina virtual encendida 24/7
-- DynamoDB frente a Postgres
 - Lambda Function URL frente a API Gateway
-- Terraform frente a SAM o CDK
+- Cómo se empaqueta el simulador, que necesita SciPy y no cabe en un zip
