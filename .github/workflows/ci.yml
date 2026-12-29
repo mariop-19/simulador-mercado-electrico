@@ -32,3 +32,32 @@ jobs:
 
       - name: Tests
         run: pytest
+
+  # Construye la imagen y la arranca, para que el Dockerfile no se estropee sin
+  # que nadie lo note. No la publica en ningun sitio.
+  imagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construir la imagen
+        run: docker build --build-arg COMMIT="$(git describe --always)" -t simulador-api .
+
+      - name: Arrancarla y esperar a que este sana
+        run: |
+          docker run -d --name api -p 8000:8000 simulador-api
+          for _ in $(seq 60); do
+            estado=$(docker inspect -f '{{.State.Health.Status}}' api)
+            [ "$estado" = healthy ] && break
+            sleep 1
+          done
+          [ "$estado" = healthy ]
+
+      - name: Consultarla
+        run: |
+          curl --fail --silent --show-error http://localhost:8000/salud
+          curl --fail --silent --show-error http://localhost:8000/estrategias
+
+      - name: Log del contenedor si algo falla
+        if: failure()
+        run: docker logs api

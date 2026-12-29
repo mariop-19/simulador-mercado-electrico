@@ -14,6 +14,7 @@ ejecuciones con las mismas reglas (ADR-0001): hay que poder saber cuáles eran.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
@@ -21,6 +22,12 @@ from pathlib import Path
 
 from simulador.backtest.motor import Backtest
 from simulador.dominio.bateria import ParametrosBateria
+
+# De dónde sale el commit cuando no hay git, como en el contenedor: la imagen la
+# lleva puesta desde que se construye. Es la salida de ``git describe --always
+# --dirty``, que añade ``-dirty`` si había cambios sin commit.
+VARIABLE_DEL_COMMIT = "SIMULADOR_COMMIT"
+MARCA_DE_CAMBIOS = "-dirty"
 
 
 @dataclass(frozen=True)
@@ -93,16 +100,20 @@ def _carpeta_nueva(padre: Path, nombre: str) -> Path:
 
 
 def _version_del_codigo() -> dict[str, object] | None:
-    """El commit de git y si había cambios sin guardar, o ``None`` si no hay git.
+    """El commit y si había cambios sin guardar, o ``None`` si no se puede saber.
 
-    Con cambios sin commit, el commit no basta para repetir el resultado: por eso
-    se apunta.
+    Lo dice git y, donde no lo hay, ``SIMULADOR_COMMIT``. Con cambios sin commit, el
+    commit no basta para repetir el resultado: por eso se apunta.
     """
     try:
         commit = _git("rev-parse", "--short", "HEAD")
         cambios = _git("status", "--porcelain", "--untracked-files=no")
     except (OSError, subprocess.SubprocessError):
-        return None
+        apuntado = os.environ.get(VARIABLE_DEL_COMMIT, "")
+        if not apuntado:
+            return None
+        commit = apuntado.removesuffix(MARCA_DE_CAMBIOS)
+        cambios = commit != apuntado
     return {"commit": commit, "cambios_sin_commit": bool(cambios)}
 
 

@@ -41,5 +41,13 @@ def precios(
     ] = SERIE_DEL_PRECIO_SPOT,
     zona: Annotated[str, Query(description="Zona de precio.")] = ZONA_POR_DEFECTO,
 ) -> Precios:
+    """Los días son peninsulares y los instantes van en UTC.
+
+    Por eso el primer periodo del 1 de septiembre empieza a las 22:00 UTC del 31 de
+    agosto: son las 00:00 en la península. En invierno la diferencia es de una hora.
+
+    El rango es de 31 días como mucho, salvo que el servidor tenga otro tope. Los días
+    que no estén descargados no salen.
+    """
     comprobar_rango(desde, hasta, topes.dias_max_precios)
     return Precios.desde(lector.precios(str(fuente), serie, zona, desde, hasta))

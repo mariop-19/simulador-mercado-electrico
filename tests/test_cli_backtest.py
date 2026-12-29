@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 from ayudas import aleatorios, llenar
 
+from simulador.backtest import resultados as modulo_resultados
 from simulador.backtest.__main__ import _euros, _porcentaje, main
 from simulador.backtest.motor import ejecutar
 from simulador.backtest.resultados import Fuente, guardar
@@ -156,3 +157,36 @@ def test_los_euros_al_estilo_espanol(valor, texto):
 
 def test_el_porcentaje_con_coma():
     assert _porcentaje(0.889) == "88,9 %"
+
+
+@pytest.mark.parametrize(
+    ("variable", "codigo"),
+    [
+        (None, None),
+        ("", None),
+        ("0dcfba2", {"commit": "0dcfba2", "cambios_sin_commit": False}),
+        ("0dcfba2-dirty", {"commit": "0dcfba2", "cambios_sin_commit": True}),
+    ],
+)
+def test_sin_git_el_commit_sale_de_la_variable(monkeypatch, variable, codigo):
+    """En el contenedor no hay git: el commit lo lleva puesto la imagen."""
+
+    def sin_git(*argumentos):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(modulo_resultados, "_git", sin_git)
+    monkeypatch.delenv("SIMULADOR_COMMIT", raising=False)
+    if variable is not None:
+        monkeypatch.setenv("SIMULADOR_COMMIT", variable)
+
+    assert modulo_resultados._version_del_codigo() == codigo
+
+
+def test_con_git_manda_git_y_no_la_variable(monkeypatch):
+    monkeypatch.setattr(modulo_resultados, "_git", lambda *a: "abc1234" if "HEAD" in a else "")
+    monkeypatch.setenv("SIMULADOR_COMMIT", "0dcfba2-dirty")
+
+    assert modulo_resultados._version_del_codigo() == {
+        "commit": "abc1234",
+        "cambios_sin_commit": False,
+    }

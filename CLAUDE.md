@@ -31,6 +31,7 @@ En Windows, desde la raíz del proyecto (`config/` y `data/` se buscan relativos
 .venv\Scripts\python.exe -m simulador.ingesta esios 2026-11-01 2026-11-27
 .venv\Scripts\python.exe -m simulador.backtest 2026-10-01 2026-10-31
 .venv\Scripts\python.exe -m uvicorn simulador.api.app:crear_app --factory --reload
+.venv\Scripts\python.exe -m simulador.api.openapi            # si cambia el contrato de la API
 ```
 
 ## Reglas que no se rompen
