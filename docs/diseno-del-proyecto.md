@@ -60,7 +60,7 @@ La caja destacada es el corazón del proyecto, donde vive tu lógica de trading;
 
 - **Un módulo por fuente dentro de la ingesta.** En la fase 6 los separas con una cola SQS y una cola de errores, para que si ENTSO-E falla, REE siga entrando.
 - **Copia en bruto en S3.** Si cambias la normalización, reprocesas el histórico sin volver a llamar a las APIs.
-- **Claves de DynamoDB pensadas para tus consultas:** partición por serie y día (`PRECIO#ES#2026-11-28`), ordenación por cuarto de hora.
+- **Claves de DynamoDB pensadas para tus consultas:** partición por serie (`PRECIO#esios#600#ES`) y ordenación por día, con todos los precios del día en un solo item ([ADR-0008](adr/0008-dynamodb-con-un-item-por-serie-y-dia.md)).
 - **Function URL antes que API Gateway.** Es la forma más barata de publicar una Lambda; API Gateway llega en la fase 6, cuando quieras cuotas y claves por cliente.
 
 ## Stack y servicios gratuitos
@@ -239,7 +239,7 @@ El código te enseña; los documentos de arquitectura son lo que enseñas tú en
 | Informe de costes | FinOps: coste estimado frente a real, mes a mes | 5 |
 | Revisión Well-Architected | Tu sistema evaluado con los 6 pilares de AWS | 6 |
 
-ADR que puedes escribir ya: por qué serverless y no una máquina virtual, DynamoDB o Postgres, Function URL o API Gateway, Terraform o SAM.
+ADR pendiente: Function URL o API Gateway. Los de serverless, DynamoDB y Terraform ya están en [`adr/`](adr/README.md).
 
 El proyecto cubre buena parte del temario de la certificación AWS Solutions Architect Associate. Plantéatela como hito al terminar la fase 5.
 
