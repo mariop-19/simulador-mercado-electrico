@@ -1,9 +1,9 @@
-"""Los lectores de la API sobre el disco: lo que hay hoy detrás de los puertos (ADR-0006).
+"""Lo que hay hoy detrás de los puertos de la API: el disco (ADR-0006).
 
-No calculan ni guardan nada: traducen. Los precios salen del
-``ingesta.Almacen`` y los backtests del catálogo de ``backtest.metricas``, que
-son los mismos que usan la CLI y el informe. Aquí solo se les da la forma plana
-que esperan los puertos.
+Aquí no se calcula nada: se traduce. Los precios salen del ``ingesta.Almacen``,
+los backtests guardados del catálogo de ``backtest.metricas`` y los nuevos los
+corre ``backtest.servicio``, que son los mismos que usan la CLI y el informe.
+Aquí solo se les da la forma plana que esperan los puertos.
 
 En la fase 4 habrá otro módulo como este contra DynamoDB, y lo único que cambia
 es ``api.dependencias``.
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -20,16 +21,29 @@ import pandas as pd
 
 from simulador.api.puertos import (
     MetricasDeEstrategia,
+    NingunDiaSimulable,
     PeriodoConPrecio,
     SeriePrecios,
     SinEjecucion,
 )
 from simulador.backtest.metricas import Ejecucion, ejecucion, ejecuciones
+from simulador.backtest.servicio import Lanzamiento, Peticion, lanzar
+from simulador.dominio.bateria import ParametrosBateria
 from simulador.ingesta.almacen import Almacen
 
 # La unidad que se declara cuando el rango no trae ningún periodo y no hay de
 # dónde leerla: es la de todas las series de precios del proyecto.
 UNIDAD_POR_DEFECTO = "EUR/MWh"
+
+# Cuántos días sin precios se explican uno a uno en un mensaje de error.
+DIAS_SIN_PRECIOS_MOSTRADOS = 5
+
+# El hilo en el que corren todos los backtests de la API: uno, y vive tanto como el
+# proceso. HiGHS, el optimizador de SciPy, provoca en Windows un acceso inválido a
+# memoria cuando termina un hilo que lo ha usado. No cambia los resultados, pero
+# FastAPI crea y retira hilos sin parar, y con este no se retira ninguno que haya
+# optimizado. Además, los backtests van de uno en uno y no compiten por la CPU.
+_HILO_DE_BACKTESTS = ThreadPoolExecutor(max_workers=1, thread_name_prefix="backtest")
 
 
 class PreciosEnDisco:
@@ -90,6 +104,58 @@ class ResultadosEnDisco:
             return ejecucion(self._raiz, nombre)
         except FileNotFoundError as error:
             raise SinEjecucion(str(error)) from error
+
+
+class BacktestsEnDisco:
+    """Corre backtests con los precios de una carpeta de datos y los guarda en ella.
+
+    La batería la recibe al construirse, no en cada petición: es la de
+    ``config/simulador.toml``, la misma que lee la CLI.
+
+    Corren de uno en uno: si llegan dos peticiones a la vez, la segunda espera a
+    que acabe la primera.
+    """
+
+    def __init__(self, raiz: Path, bateria: ParametrosBateria) -> None:
+        self._raiz = Path(raiz)
+        self._bateria = bateria
+
+    def lanzar(
+        self,
+        *,
+        inicio: date,
+        fin: date,
+        estrategias: Sequence[str],
+        fuente: str,
+        zona: str,
+        dias_de_historia: int,
+    ) -> str:
+        peticion = Peticion(
+            inicio=inicio,
+            fin=fin,
+            estrategias=tuple(estrategias),
+            fuente=fuente,
+            zona=zona,
+            bateria=self._bateria,
+            dias_de_historia=dias_de_historia,
+            data_dir=self._raiz,
+        )
+        lanzamiento = _HILO_DE_BACKTESTS.submit(lanzar, peticion).result()
+        if lanzamiento.carpeta is None:
+            raise NingunDiaSimulable(_por_que_ninguno(lanzamiento))
+        return lanzamiento.carpeta.name
+
+
+def _por_que_ninguno(lanzamiento: Lanzamiento) -> str:
+    """Por qué no se simuló ningún día, y el comando que lo arregla."""
+    sin_precios = lanzamiento.backtest.dias_sin_precios
+    motivos = [f"{dia}: {motivo}" for dia, motivo in sin_precios[:DIAS_SIN_PRECIOS_MOSTRADOS]]
+    if len(sin_precios) > DIAS_SIN_PRECIOS_MOSTRADOS:
+        motivos.append(f"y {len(sin_precios) - DIAS_SIN_PRECIOS_MOSTRADOS} más")
+    return (
+        f"No se ha podido simular ningún día. {'; '.join(motivos)}. "
+        f"Para descargarlos: {lanzamiento.comando_de_descarga()}"
+    )
 
 
 def _ficha(guardada: Ejecucion) -> dict:

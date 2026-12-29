@@ -179,10 +179,7 @@ def _informe(lanzamiento: Lanzamiento) -> str:
             lineas.append(f"  {dia}: {motivo}")
         if len(sin_precios) > DIAS_SIN_PRECIOS_MOSTRADOS:
             lineas.append(f"  y {len(sin_precios) - DIAS_SIN_PRECIOS_MOSTRADOS} más")
-        lineas.append(
-            "Para descargarlos: python -m simulador.ingesta "
-            f"{fuente.fuente} {sin_precios[0][0]} {sin_precios[-1][0]}"
-        )
+        lineas.append(f"Para descargarlos: {lanzamiento.comando_de_descarga()}")
         lineas.append("")
 
     if carpeta is not None:

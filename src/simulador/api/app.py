@@ -16,7 +16,7 @@ from fastapi import FastAPI
 
 from simulador.api.dependencias import configuracion
 from simulador.api.errores import registrar_manejadores
-from simulador.api.rutas import estrategias, precios, resultados, salud
+from simulador.api.rutas import backtests, estrategias, precios, resultados, salud
 from simulador.api.version import VERSION
 
 DESCRIPCION = """
@@ -48,6 +48,6 @@ def crear_app() -> FastAPI:
         license_info={"name": "MIT", "identifier": "MIT"},
     )
     registrar_manejadores(app)
-    for modulo in (salud, precios, estrategias, resultados):
+    for modulo in (salud, precios, estrategias, resultados, backtests):
         app.include_router(modulo.router)
     return app
