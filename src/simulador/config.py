@@ -62,6 +62,9 @@ class ParametrosApi(BaseModel):
         dias_max_backtest: días como mucho en un ``POST /backtests``. Con 92 (un
             trimestre) el peor caso medido son unos 10 s, dentro de los 60 s de
             timeout que el diseño fija para una Lambda.
+        dias_max_historia: días de historia como mucho en la foto de cada día de un
+            ``POST /backtests``. También cuestan: con 92 simulados, pasar de 14 a
+            92 de historia sube el cálculo de 6 a 8 s.
         dias_max_precios: días como mucho en un ``GET /precios``. Con 31, unos
             3.000 periodos por respuesta.
     """
@@ -69,6 +72,7 @@ class ParametrosApi(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     dias_max_backtest: int = Field(default=92, ge=1)
+    dias_max_historia: int = Field(default=92, ge=0)
     dias_max_precios: int = Field(default=31, ge=1)
 
 

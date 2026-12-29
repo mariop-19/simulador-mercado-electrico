@@ -16,22 +16,28 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from simulador.api.modelos import Error
-from simulador.api.puertos import SinEjecucion
+from simulador.api.puertos import NingunDiaSimulable, SinEjecucion
+from simulador.backtest.servicio import ErrorDePeticion
 
 
 class RangoInvalido(ValueError):
     """El rango de días pedido está al revés o pasa del tope (ADR-0005)."""
 
 
-def comprobar_rango(desde: date, hasta: date, maximo: int) -> None:
+def comprobar_rango(
+    desde: date, hasta: date, maximo: int, nombres: tuple[str, str] = ("desde", "hasta")
+) -> None:
     """Comprueba que el rango va hacia delante y no pasa de ``maximo`` días.
+
+    ``nombres`` son los de los dos campos en la petición, para que el mensaje
+    hable de lo que el cliente ha escrito.
 
     Raises:
         RangoInvalido: con el tope y lo que se ha pedido, para que el cliente
             sepa cómo partir la petición.
     """
     if hasta < desde:
-        raise RangoInvalido(f"hasta ({hasta}) es anterior a desde ({desde})")
+        raise RangoInvalido(f"{nombres[1]} ({hasta}) es anterior a {nombres[0]} ({desde})")
     dias = (hasta - desde).days + 1
     if dias > maximo:
         raise RangoInvalido(
@@ -68,13 +74,18 @@ def registrar_manejadores(app: FastAPI) -> None:
     async def _rango_invalido(peticion: Request, error: RangoInvalido) -> JSONResponse:
         return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, "rango_invalido", error)
 
+    @app.exception_handler(ErrorDePeticion)
+    async def _peticion_invalida(peticion: Request, error: ErrorDePeticion) -> JSONResponse:
+        return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, "peticion_invalida", error)
+
+    @app.exception_handler(NingunDiaSimulable)
+    async def _sin_precios(peticion: Request, error: NingunDiaSimulable) -> JSONResponse:
+        return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, "sin_precios", error)
+
     @app.exception_handler(RequestValidationError)
     async def _parametros(peticion: Request, error: RequestValidationError) -> JSONResponse:
         """Lo que FastAPI rechaza al validar, con el cuerpo de esta API."""
-        detalle = "; ".join(
-            f"{'.'.join(str(parte) for parte in fallo['loc'][1:])}: {fallo['msg']}"
-            for fallo in error.errors()
-        )
+        detalle = "; ".join(f"{_donde(fallo)}: {fallo['msg']}" for fallo in error.errors())
         return _respuesta(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "parametros_invalidos",
@@ -90,6 +101,22 @@ def registrar_manejadores(app: FastAPI) -> None:
             error.detail,
             cabeceras=error.headers,
         )
+
+    @app.exception_handler(Exception)
+    async def _fallo_interno(peticion: Request, error: Exception) -> JSONResponse:
+        """Un fallo que no es del cliente. El detalle va al log del servidor, no a la respuesta."""
+        return _respuesta(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "error_interno",
+            "La API ha fallado al atender la petición; el motivo está en el log del servidor",
+        )
+
+
+def _donde(fallo: dict) -> str:
+    """El campo que falla, o ``cuerpo`` si lo que falla es el JSON entero."""
+    if fallo["type"] == "json_invalid":
+        return "cuerpo"
+    return ".".join(str(parte) for parte in fallo["loc"][1:]) or "cuerpo"
 
 
 def _respuesta(

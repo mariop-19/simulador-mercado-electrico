@@ -18,7 +18,9 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field
 
 from simulador.api.puertos import MetricasDeEstrategia, PeriodoConPrecio, SeriePrecios
+from simulador.backtest.servicio import ZONA_POR_DEFECTO
 from simulador.dominio.bateria import ParametrosBateria
+from simulador.dominio.foto import DIAS_DE_HISTORIA
 from simulador.estrategias.registro import Entrada
 
 
@@ -219,3 +221,47 @@ class Resultado(BaseModel):
 
     ejecucion: Ejecucion
     metricas: list[Metricas] = Field(description="Una fila por estrategia, en orden.")
+
+
+class PeticionDeBacktest(BaseModel):
+    """Qué backtest se quiere lanzar.
+
+    No lleva las reglas de la batería: son las del servidor, y salen en la ficha
+    del resultado. Un campo que no existe se rechaza en vez de ignorarse, para que
+    una errata no lance un backtest distinto del que se quería.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {
+                    "inicio": "2026-10-01",
+                    "fin": "2026-10-31",
+                    "estrategias": ["oraculo", "persistencia"],
+                }
+            ]
+        },
+    )
+
+    inicio: date = Field(description="Primer día peninsular, incluido.")
+    fin: date = Field(description="Último día peninsular, incluido.")
+    estrategias: list[str] = Field(
+        default=[],
+        description=(
+            "Los nombres, tal como los da `GET /estrategias`. Vacío son todas. "
+            "Sin `oraculo` no hay % de captura."
+        ),
+    )
+    fuente: Fuente = Field(
+        default=Fuente.esios, description="De qué fuente son los precios (ADR-0002)."
+    )
+    zona: str = Field(default=ZONA_POR_DEFECTO, description="Zona de precio.")
+    dias_de_historia: int = Field(
+        default=DIAS_DE_HISTORIA,
+        ge=0,
+        description=(
+            "Días de precios que ve cada estrategia en la foto del mercado (ADR-0003). "
+            "Como mucho 92, salvo que el servidor tenga otro tope."
+        ),
+    )

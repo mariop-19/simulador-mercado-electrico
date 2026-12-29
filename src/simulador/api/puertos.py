@@ -1,4 +1,4 @@
-"""Los puertos por los que lee la API, y lo que devuelven (ADR-0006).
+"""Los puertos por los que la API lee y lanza backtests, y lo que devuelven (ADR-0006).
 
 Un endpoint no sabe de dónde salen los datos: se los pide a un lector. En la
 fase 3 hay una sola implementación, la de disco (``api.disco``), que envuelve el
@@ -30,6 +30,13 @@ class SinEjecucion(LookupError):
 
     La lanza el lector, no el almacenamiento: así el endpoint responde 404 sin
     saber si detrás hay ficheros, una tabla o un bucket.
+    """
+
+
+class NingunDiaSimulable(Exception):
+    """No hay precios utilizables para ningún día del rango: no hay backtest que guardar.
+
+    La lanza el lanzador, con los motivos y cómo arreglarlo en el mensaje.
     """
 
 
@@ -117,5 +124,35 @@ class LectorDeResultados(Protocol):
 
         Raises:
             SinEjecucion: si no hay ninguna con ese nombre.
+        """
+        ...
+
+
+class LanzadorDeBacktests(Protocol):
+    """Quién corre los backtests que se piden a la API, y dónde quedan guardados.
+
+    Las reglas de la batería no son un argumento: las pone quien construye el
+    lanzador, para que un endpoint no pueda olvidarse de pasarlas y simular con
+    otras (ADR-0001).
+    """
+
+    def lanzar(
+        self,
+        *,
+        inicio: date,
+        fin: date,
+        estrategias: Sequence[str],
+        fuente: str,
+        zona: str,
+        dias_de_historia: int,
+    ) -> str:
+        """Corre el backtest, lo guarda y devuelve su nombre.
+
+        Con ese nombre lo encuentra después el ``LectorDeResultados``.
+
+        Raises:
+            ErrorDePeticion: si lo que se pide no se puede ejecutar, por ejemplo
+                una estrategia que no existe.
+            NingunDiaSimulable: si no se pudo simular ningún día. No guarda nada.
         """
         ...

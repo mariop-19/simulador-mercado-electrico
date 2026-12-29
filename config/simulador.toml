@@ -18,4 +18,5 @@ coste_degradacion_eur_mwh = 0.0   # por MWh vendido
 
 [api]
 dias_max_backtest = 92            # un trimestre; el peor caso medido son unos 10 s
+dias_max_historia = 92            # dias de precios en la foto de cada dia simulado
 dias_max_precios = 31             # un mes, unos 3.000 periodos por respuesta

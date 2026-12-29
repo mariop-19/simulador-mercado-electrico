@@ -1,7 +1,7 @@
 """Lanzar un backtest: de una petición a unos resultados guardados.
 
-Es el caso de uso, el trabajo de verdad. Quien lo pide —hoy el comando
-``simulador-backtest``, en la fase 3 el ``POST /backtests`` de la API— solo tiene
+Es el caso de uso, el trabajo de verdad. Quien lo pide —el comando
+``simulador-backtest`` o el ``POST /backtests`` de la API— solo tiene
 que traducir lo que recibe a una ``Peticion``, llamar a ``lanzar`` y dar forma a
 lo que devuelve. El montaje vive aquí: abrir el almacén, compartir una sola
 caché de precios entre el motor y el oráculo, crear las estrategias, recorrer
@@ -44,7 +44,7 @@ class ErrorDePeticion(ValueError):
     """La petición no se puede ejecutar: el rango al revés, una fuente que no existe…
 
     Es culpa de quien la pide, no del simulador: la CLI la convierte en un error
-    de argumentos y la API de la fase 3 la convertirá en un 422.
+    de argumentos y la API, en un 422.
     """
 
 
@@ -133,17 +133,25 @@ class Lanzamiento:
             self.backtest.estrategias,
         )
 
+    def comando_de_descarga(self) -> str:
+        """El comando que baja los días que faltaron, para enseñárselo a quien lanzó.
+
+        Tiene que haber alguno en ``backtest.dias_sin_precios``. Pide del primero
+        al último: la ingesta se salta los que ya están.
+        """
+        sin_precios = self.backtest.dias_sin_precios
+        return (
+            f"python -m simulador.ingesta {self.fuente.fuente} "
+            f"{sin_precios[0][0]} {sin_precios[-1][0]}"
+        )
+
 
 def lanzar(peticion: Peticion) -> Lanzamiento:
     """Corre el backtest de ``peticion`` con los precios ya guardados y lo guarda.
 
-    No descarga nada: un día que no esté en el almacén no se simula y queda
-    listado en ``backtest.dias_sin_precios``. Si no se pudo simular ninguno, no
-    se escribe nada y ``carpeta`` es ``None``.
-
-    Raises:
-        ErrorDePrecios: nunca por un día que falte, solo si el almacén tiene un
-            día que no se puede leer.
+    No descarga nada: un día que no esté en el almacén, o que esté con huecos, no
+    se simula y queda listado con su motivo en ``backtest.dias_sin_precios``. Si
+    no se pudo simular ninguno, no se escribe nada y ``carpeta`` es ``None``.
     """
     data_dir = peticion.data_dir or Ajustes().data_dir
     almacen = Almacen(data_dir)

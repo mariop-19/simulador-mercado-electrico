@@ -1,7 +1,7 @@
 """De dónde lee la API y con qué topes: el único sitio que la fase 4 tendrá que tocar.
 
-Los endpoints no construyen lectores: los reciben (ADR-0006). Aquí se decide cuál
-les llega, y es lo que cambiará cuando los precios vivan en DynamoDB. Los tests
+Los endpoints no construyen lectores ni lanzadores: los reciben (ADR-0006). Aquí se
+decide cuál les llega, y es lo que cambiará cuando los precios vivan en DynamoDB. Los tests
 cambian la decisión con ``app.dependency_overrides``, sin tocar los endpoints ni
 el disco.
 
@@ -16,8 +16,8 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from simulador.api.disco import PreciosEnDisco, ResultadosEnDisco
-from simulador.api.puertos import LectorDePrecios, LectorDeResultados
+from simulador.api.disco import BacktestsEnDisco, PreciosEnDisco, ResultadosEnDisco
+from simulador.api.puertos import LanzadorDeBacktests, LectorDePrecios, LectorDeResultados
 from simulador.config import Ajustes, Configuracion, ParametrosApi, leer_configuracion
 
 
@@ -52,8 +52,14 @@ def lector_de_resultados() -> LectorDeResultados:
     return ResultadosEnDisco(ajustes().data_dir)
 
 
+def lanzador_de_backtests() -> LanzadorDeBacktests:
+    """Con la batería de la configuración: la misma con la que simula la CLI."""
+    return BacktestsEnDisco(ajustes().data_dir, configuracion().bateria)
+
+
 # Los tipos que anotan los parámetros de los endpoints. `Annotated[X, Depends(f)]`
 # es la forma de FastAPI de decir «esto no viene de la petición, lo trae f».
 Precios = Annotated[LectorDePrecios, Depends(lector_de_precios)]
 Resultados = Annotated[LectorDeResultados, Depends(lector_de_resultados)]
+Lanzador = Annotated[LanzadorDeBacktests, Depends(lanzador_de_backtests)]
 Topes = Annotated[ParametrosApi, Depends(topes)]
