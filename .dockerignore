@@ -1,0 +1,11 @@
+# Al reves de lo habitual: no entra nada, salvo lo que se nombra. Asi un secreto o
+# un fichero de datos nuevo no puede acabar en la imagen por olvido.
+*
+
+!pyproject.toml
+!README.md
+!LICENSE
+!config/
+!src/
+
+**/__pycache__

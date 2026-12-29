@@ -114,10 +114,10 @@ Las tareas de cada fase, para ir marcándolas. La fase 0 está en *Primeros paso
 
 ### Fase 3 · Tu propia API
 
-- [ ] Endpoints: `GET /precios`, `GET /estrategias`, `GET /resultados`, `POST /backtests`
-- [ ] Modelos pydantic y documentación OpenAPI automática
-- [ ] Dockerfile y ejecución en contenedor
-- [ ] GitHub Actions con tests y lint en cada push
+- [x] Endpoints: `GET /precios`, `GET /estrategias`, `GET /resultados`, `POST /backtests`
+- [x] Modelos pydantic y documentación OpenAPI automática
+- [x] Dockerfile y ejecución en contenedor
+- [x] GitHub Actions con tests y lint en cada push
 
 ### Fase 4 · Al cloud
 
@@ -251,8 +251,8 @@ Esta semana cierras la fase 0 y haces tu primera llamada a una API real. Nada de
 - [ ] Registrarte en ENTSO-E Transparency y enviar el email con el asunto «RESTful API access»
 - [X] Instalar Python 3.12, VS Code, Git y Docker Desktop
 - [X] Crear el repo público en GitHub con un README que explique el objetivo y la métrica de éxito
-- [ ] Primera llamada a REData desde el terminal y, después, desde un script de Python
-- [ ] Escribir tu primer ADR: qué vas a construir y cómo medirás si funciona
+- [x] Primera llamada a REData desde el terminal y, después, desde un script de Python
+- [x] Escribir tu primer ADR: qué vas a construir y cómo medirás si funciona
 
 Prueba esta llamada (sin token). Si la respuesta cambia de forma, la documentación de REData tiene la lista de widgets.
 

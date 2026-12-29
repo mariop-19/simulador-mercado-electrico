@@ -30,10 +30,11 @@ siguiente). Cuando salen los precios reales, el simulador las liquida.
 Prueba que nunca debe fallar: repetir la simulación de un día pasado da exactamente el
 mismo resultado. Si no, hay un dato que cambia o una estrategia que mira el futuro.
 
-## Estado: fase 2 terminada
+## Estado: fase 3 terminada
 
 El simulador funciona en local de punta a punta: descarga los precios, los valida contra
-OMIE y simula las estrategias. Resultado del backtest del 1 de octubre de 2025 (el primer día
+OMIE, simula las estrategias y sirve los resultados en una [API propia](docs/api/README.md), que
+también corre en un contenedor. Resultado del backtest del 1 de octubre de 2025 (el primer día
 del mercado cuartohorario) al 12 de diciembre de 2026, 438 días:
 
 | Estrategia | Beneficio | % de captura | Error de previsión |
@@ -102,7 +103,7 @@ tests/            pytest
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+pip install -e ".[dev,api]"
 Copy-Item .env.example .env   # y rellena los tokens (ESIOS es opcional al principio)
 pytest
 ```
@@ -251,8 +252,40 @@ pip install -e ".[notebook]"
 jupyter lab notebooks/informe-fase-2.ipynb
 ```
 
+## Servir la API
+
+Con el entorno de la puesta en marcha:
+
+```powershell
+uvicorn simulador.api.app:crear_app --factory --reload
+```
+
+O en un contenedor, sin instalar Python:
+
+```powershell
+docker build --build-arg COMMIT=$(git describe --always --dirty) -t simulador-api .
+docker run --rm -p 8000:8000 -v ${PWD}/data:/data simulador-api
+```
+
+En <http://localhost:8000/docs> se puede probar cada endpoint. Por ejemplo, para lanzar un
+backtest desde PowerShell:
+
+```powershell
+$peticion = '{"inicio": "2026-10-01", "fin": "2026-10-31"}'
+Invoke-RestMethod http://localhost:8000/backtests -Method Post -ContentType application/json -Body $peticion
+```
+
+La imagen lleva el código y `config/`, pero no los datos: lee los precios de la carpeta montada en
+`/data` y guarda ahí los resultados. `COMMIT` es opcional y queda apuntado en cada backtest, para
+saber con qué código se calculó. En Linux, si la carpeta no es del usuario 1000, añade
+`--user $(id -u)` para que pueda escribir en ella.
+
+La API no tiene autenticación: es para usarla en local, no para exponerla a internet. Los
+endpoints, los topes y los errores están en [docs/api](docs/api/README.md).
+
 ## Documentación
 
+- [La API](docs/api/README.md) — endpoints, topes, errores y especificación OpenAPI
 - [Diseño del proyecto](docs/diseno-del-proyecto.md) — alcance, arquitectura, roadmap y control de costes
 - [Decisiones de arquitectura (ADR)](docs/adr/)
 - [Arquitectura: diagramas C4 de contexto y contenedores](docs/arquitectura.md)

@@ -1,0 +1,927 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Simulador del mercado eléctrico",
+    "summary": "Precios, estrategias y backtests de una batería virtual en MIBEL.",
+    "description": "\nSimulador de trading de una batería virtual en el mercado diario español (MIBEL).\n\nSirve los precios descargados, el catálogo de estrategias y los backtests, y permite\nlanzar uno nuevo. Las reglas del juego están en los ADR del repositorio: el % de captura\nfrente a un oráculo (ADR-0001), los precios de ESIOS (ADR-0002), la foto congelada al\ncierre (ADR-0003) y el modelo de batería (ADR-0004).\n",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/salud": {
+      "get": {
+        "tags": [
+          "salud"
+        ],
+        "summary": "La API está viva",
+        "operationId": "salud_salud_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Salud"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/precios": {
+      "get": {
+        "tags": [
+          "precios"
+        ],
+        "summary": "Los precios guardados de un rango de días",
+        "description": "Los días son peninsulares y los instantes van en UTC.\n\nPor eso el primer periodo del 1 de septiembre empieza a las 22:00 UTC del 31 de\nagosto: son las 00:00 en la península. En invierno la diferencia es de una hora.\n\nEl rango es de 31 días como mucho, salvo que el servidor tenga otro tope. Los días\nque no estén descargados no salen.",
+        "operationId": "precios_precios_get",
+        "parameters": [
+          {
+            "name": "desde",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Primer día peninsular, incluido.",
+              "title": "Desde"
+            },
+            "description": "Primer día peninsular, incluido."
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Último día peninsular, incluido.",
+              "title": "Hasta"
+            },
+            "description": "Último día peninsular, incluido."
+          },
+          {
+            "name": "fuente",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Fuente",
+              "description": "De dónde se descargaron.",
+              "default": "esios"
+            },
+            "description": "De dónde se descargaron."
+          },
+          {
+            "name": "serie",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "La serie dentro de la fuente; `600` es el precio spot.",
+              "default": "600",
+              "title": "Serie"
+            },
+            "description": "La serie dentro de la fuente; `600` es el precio spot."
+          },
+          {
+            "name": "zona",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Zona de precio.",
+              "default": "ES",
+              "title": "Zona"
+            },
+            "description": "Zona de precio."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Precios"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No existe lo que se pide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "La petición no se puede atender tal como viene",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/estrategias": {
+      "get": {
+        "tags": [
+          "estrategias"
+        ],
+        "summary": "Las estrategias que se pueden simular",
+        "description": "En el orden del catálogo: el techo primero y el suelo al final.",
+        "operationId": "estrategias_estrategias_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Estrategia"
+                  },
+                  "type": "array",
+                  "title": "Response Estrategias Estrategias Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/resultados": {
+      "get": {
+        "tags": [
+          "resultados"
+        ],
+        "summary": "Los backtests guardados",
+        "description": "De la ejecución más reciente a la más antigua.",
+        "operationId": "resultados_resultados_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EjecucionResumen"
+                  },
+                  "type": "array",
+                  "title": "Response Resultados Resultados Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/resultados/{nombre}": {
+      "get": {
+        "tags": [
+          "resultados"
+        ],
+        "summary": "Un backtest guardado y sus métricas",
+        "operationId": "resultado_resultados__nombre__get",
+        "parameters": [
+          {
+            "name": "nombre",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "El nombre de la ejecución, tal como lo da `GET /resultados`.",
+              "examples": [
+                "20261213T105803Z_2025-10-01_2026-12-12"
+              ],
+              "title": "Nombre"
+            },
+            "description": "El nombre de la ejecución, tal como lo da `GET /resultados`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resultado"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No existe lo que se pide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "La petición no se puede atender tal como viene",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/backtests": {
+      "post": {
+        "tags": [
+          "backtests"
+        ],
+        "summary": "Lanzar un backtest",
+        "description": "Simula las estrategias con los precios ya descargados y guarda el resultado.\n\nLa respuesta llega cuando el cálculo termina: unos segundos por mes simulado. Los\nbacktests corren de uno en uno, así que si hay otro en marcha, espera a que acabe.\nEl rango es de 92 días como mucho, salvo que el servidor tenga otro tope.\n\nLos días sin precios no se simulan y salen en `ejecucion.dias_sin_precios`. Si no\nse puede simular ninguno, la respuesta es un 422 y no se guarda nada.",
+        "operationId": "lanzar_backtest_backtests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeticionDeBacktest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "El backtest, ya guardado, con sus métricas",
+            "headers": {
+              "Location": {
+                "description": "Dónde queda el resultado: `/resultados/{nombre}`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resultado"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "La petición no se puede atender tal como viene",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DiaSinPrecios": {
+        "properties": {
+          "dia": {
+            "type": "string",
+            "format": "date",
+            "title": "Dia"
+          },
+          "motivo": {
+            "type": "string",
+            "title": "Motivo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dia",
+          "motivo"
+        ],
+        "title": "DiaSinPrecios",
+        "description": "Un día que no se pudo simular, y por qué."
+      },
+      "Ejecucion": {
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "title": "Nombre",
+            "description": "Identifica la ejecución: el instante en que se lanzó y el rango."
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio",
+            "description": "Primer día simulado del rango pedido."
+          },
+          "fin": {
+            "type": "string",
+            "format": "date",
+            "title": "Fin",
+            "description": "Último día del rango pedido, incluido."
+          },
+          "ejecutado": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ejecutado",
+            "description": "Cuándo se lanzó, en UTC."
+          },
+          "fuente": {
+            "$ref": "#/components/schemas/FuenteDeLaEjecucion"
+          },
+          "estrategias": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Estrategias",
+            "description": "Las que corrieron, en orden."
+          },
+          "dias_simulados": {
+            "type": "integer",
+            "title": "Dias Simulados",
+            "description": "Días con precios que entraron en el resultado; los demás no cuentan."
+          },
+          "bateria": {
+            "$ref": "#/components/schemas/ParametrosBateria",
+            "description": "Las reglas del activo (ADR-0004)."
+          },
+          "dias_de_historia": {
+            "type": "integer",
+            "title": "Dias De Historia",
+            "description": "Días de precios que llevaba la foto de cada día."
+          },
+          "hora_de_cierre": {
+            "type": "string",
+            "format": "time",
+            "title": "Hora De Cierre",
+            "description": "La hora de D-1 hasta la que ven los datos las estrategias (ADR-0003)."
+          },
+          "dias_sin_precios": {
+            "items": {
+              "$ref": "#/components/schemas/DiaSinPrecios"
+            },
+            "type": "array",
+            "title": "Dias Sin Precios",
+            "description": "Los días del rango que no se pudieron simular."
+          },
+          "codigo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VersionDelCodigo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La versión del código, si se pudo averiguar."
+          }
+        },
+        "type": "object",
+        "required": [
+          "nombre",
+          "inicio",
+          "fin",
+          "ejecutado",
+          "fuente",
+          "estrategias",
+          "dias_simulados",
+          "bateria",
+          "dias_de_historia",
+          "hora_de_cierre",
+          "dias_sin_precios"
+        ],
+        "title": "Ejecucion",
+        "description": "La ficha entera: con qué reglas se calculó.\n\nDos backtests solo se comparan si estas reglas coinciden (ADR-0001), así que\nla API las sirve con el resultado y no aparte."
+      },
+      "EjecucionResumen": {
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "title": "Nombre",
+            "description": "Identifica la ejecución: el instante en que se lanzó y el rango."
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio",
+            "description": "Primer día simulado del rango pedido."
+          },
+          "fin": {
+            "type": "string",
+            "format": "date",
+            "title": "Fin",
+            "description": "Último día del rango pedido, incluido."
+          },
+          "ejecutado": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ejecutado",
+            "description": "Cuándo se lanzó, en UTC."
+          },
+          "fuente": {
+            "$ref": "#/components/schemas/FuenteDeLaEjecucion"
+          },
+          "estrategias": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Estrategias",
+            "description": "Las que corrieron, en orden."
+          },
+          "dias_simulados": {
+            "type": "integer",
+            "title": "Dias Simulados",
+            "description": "Días con precios que entraron en el resultado; los demás no cuentan."
+          }
+        },
+        "type": "object",
+        "required": [
+          "nombre",
+          "inicio",
+          "fin",
+          "ejecutado",
+          "fuente",
+          "estrategias",
+          "dias_simulados"
+        ],
+        "title": "EjecucionResumen",
+        "description": "La ficha corta de un backtest guardado, la de los listados."
+      },
+      "Error": {
+        "properties": {
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "description": "Código estable del error, para el cliente."
+          },
+          "detalle": {
+            "type": "string",
+            "title": "Detalle",
+            "description": "Qué ha pasado, en una frase, para quien lo lee."
+          }
+        },
+        "type": "object",
+        "required": [
+          "error",
+          "detalle"
+        ],
+        "title": "Error",
+        "description": "El cuerpo de cualquier respuesta de error de esta API."
+      },
+      "Estrategia": {
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "title": "Nombre",
+            "description": "El que se usa para pedirla en un backtest."
+          },
+          "descripcion": {
+            "type": "string",
+            "title": "Descripcion",
+            "description": "Qué hace, en una línea."
+          },
+          "preve_precios": {
+            "type": "boolean",
+            "title": "Preve Precios",
+            "description": "Si entrega una previsión, y por tanto tiene error de previsión (MAE)."
+          },
+          "hace_trampa": {
+            "type": "boolean",
+            "title": "Hace Trampa",
+            "description": "Si ve los precios reales del día que programa. Solo el oráculo, a propósito: es el 100 % de captura (ADR-0001)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "nombre",
+          "descripcion",
+          "preve_precios",
+          "hace_trampa"
+        ],
+        "title": "Estrategia",
+        "description": "Una estrategia del catálogo: qué hace y qué se puede medir de ella."
+      },
+      "Fuente": {
+        "type": "string",
+        "enum": [
+          "esios",
+          "redata",
+          "omie"
+        ],
+        "title": "Fuente",
+        "description": "Las fuentes de precios que el almacén puede tener (ADR-0002).\n\nEs un enum para que salga en el OpenAPI y para que una fuente que no existe\nla rechace FastAPI, sin llegar al endpoint. Un test comprueba que no se\nsepara de las fuentes que conoce el simulador."
+      },
+      "FuenteDeLaEjecucion": {
+        "properties": {
+          "fuente": {
+            "type": "string",
+            "title": "Fuente"
+          },
+          "serie": {
+            "type": "string",
+            "title": "Serie"
+          },
+          "zona": {
+            "type": "string",
+            "title": "Zona"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fuente",
+          "serie",
+          "zona"
+        ],
+        "title": "FuenteDeLaEjecucion",
+        "description": "De dónde salieron los precios con los que se liquidó un backtest."
+      },
+      "Metricas": {
+        "properties": {
+          "estrategia": {
+            "type": "string",
+            "title": "Estrategia"
+          },
+          "dias": {
+            "type": "integer",
+            "title": "Dias",
+            "description": "Días simulados."
+          },
+          "beneficio_eur": {
+            "type": "number",
+            "title": "Beneficio Eur",
+            "description": "Beneficio total del periodo, en €."
+          },
+          "beneficio_dia_eur": {
+            "type": "number",
+            "title": "Beneficio Dia Eur",
+            "description": "Beneficio medio por día, en €."
+          },
+          "captura": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captura",
+            "description": "Beneficio entre el del oráculo en los mismos días. 1 es el techo."
+          },
+          "error_prevision_eur_mwh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Prevision Eur Mwh",
+            "description": "Error absoluto medio de su previsión, en €/MWh."
+          },
+          "peor_racha_eur": {
+            "type": "number",
+            "title": "Peor Racha Eur",
+            "description": "La mayor caída del beneficio acumulado desde un máximo, en € (negativa)."
+          },
+          "peor_racha_desde": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peor Racha Desde",
+            "description": "Primer día de esa caída."
+          },
+          "peor_racha_hasta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peor Racha Hasta",
+            "description": "Día en que tocó fondo."
+          },
+          "ciclos": {
+            "type": "number",
+            "title": "Ciclos",
+            "description": "Ciclos equivalentes de batería gastados."
+          },
+          "ciclos_dia": {
+            "type": "number",
+            "title": "Ciclos Dia",
+            "description": "Ciclos equivalentes por día."
+          },
+          "dias_con_perdidas": {
+            "type": "integer",
+            "title": "Dias Con Perdidas",
+            "description": "Días que acabaron en pérdidas."
+          },
+          "incidencias": {
+            "type": "integer",
+            "title": "Incidencias",
+            "description": "Días cuyo programa se rechazó o cuya estrategia falló: liquidados a 0 €."
+          }
+        },
+        "type": "object",
+        "required": [
+          "estrategia",
+          "dias",
+          "beneficio_eur",
+          "beneficio_dia_eur",
+          "captura",
+          "error_prevision_eur_mwh",
+          "peor_racha_eur",
+          "peor_racha_desde",
+          "peor_racha_hasta",
+          "ciclos",
+          "ciclos_dia",
+          "dias_con_perdidas",
+          "incidencias"
+        ],
+        "title": "Metricas",
+        "description": "Lo que hizo una estrategia en un backtest.\n\nLos campos que pueden faltar son los que no están definidos para esa\nestrategia: no hay captura sin oráculo, ni error de previsión si no prevé, ni\npeor racha si nunca perdió."
+      },
+      "ParametrosBateria": {
+        "properties": {
+          "potencia_mw": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Potencia Mw",
+            "default": 1.0
+          },
+          "capacidad_mwh": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Capacidad Mwh",
+            "default": 2.0
+          },
+          "eficiencia_ida_vuelta": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Eficiencia Ida Vuelta",
+            "default": 0.88
+          },
+          "estado_carga_min": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "title": "Estado Carga Min",
+            "default": 0.1
+          },
+          "estado_carga_max": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Estado Carga Max",
+            "default": 0.9
+          },
+          "ciclos_por_dia": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Ciclos Por Dia",
+            "default": 1.0
+          },
+          "coste_degradacion_eur_mwh": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Coste Degradacion Eur Mwh",
+            "default": 0.0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ParametrosBateria",
+        "description": "Los números de la batería. Los valores por defecto son los del diseño.\n\nAtributos:\n    potencia_mw: potencia máxima, al cargar y al descargar.\n    capacidad_mwh: capacidad nominal.\n    eficiencia_ida_vuelta: la fracción de la energía comprada que se puede\n        volver a vender después de guardarla.\n    estado_carga_min, estado_carga_max: los límites de la energía almacenada,\n        como fracción de la capacidad.\n    ciclos_por_dia: cuántas veces al día puede salir la energía útil.\n    coste_degradacion_eur_mwh: lo que cuesta cada MWh vendido por el desgaste.\n        Lo usa la liquidación, no la comprobación del programa."
+      },
+      "PeriodoDePrecio": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Inicio",
+            "description": "Instante en que empieza el periodo, en UTC."
+          },
+          "duracion_min": {
+            "type": "integer",
+            "title": "Duracion Min",
+            "description": "Lo que dura, en minutos: 15 o 60."
+          },
+          "precio_eur_mwh": {
+            "type": "number",
+            "title": "Precio Eur Mwh",
+            "description": "Precio marginal del periodo, en €/MWh."
+          }
+        },
+        "type": "object",
+        "required": [
+          "inicio",
+          "duracion_min",
+          "precio_eur_mwh"
+        ],
+        "title": "PeriodoDePrecio",
+        "description": "Un periodo del mercado y su precio."
+      },
+      "PeticionDeBacktest": {
+        "properties": {
+          "inicio": {
+            "type": "string",
+            "format": "date",
+            "title": "Inicio",
+            "description": "Primer día peninsular, incluido."
+          },
+          "fin": {
+            "type": "string",
+            "format": "date",
+            "title": "Fin",
+            "description": "Último día peninsular, incluido."
+          },
+          "estrategias": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Estrategias",
+            "description": "Los nombres, tal como los da `GET /estrategias`. Vacío son todas. Sin `oraculo` no hay % de captura.",
+            "default": []
+          },
+          "fuente": {
+            "$ref": "#/components/schemas/Fuente",
+            "description": "De qué fuente son los precios (ADR-0002).",
+            "default": "esios"
+          },
+          "zona": {
+            "type": "string",
+            "title": "Zona",
+            "description": "Zona de precio.",
+            "default": "ES"
+          },
+          "dias_de_historia": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Dias De Historia",
+            "description": "Días de precios que ve cada estrategia en la foto del mercado (ADR-0003). Como mucho 92, salvo que el servidor tenga otro tope.",
+            "default": 14
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inicio",
+          "fin"
+        ],
+        "title": "PeticionDeBacktest",
+        "description": "Qué backtest se quiere lanzar.\n\nNo lleva las reglas de la batería: son las del servidor, y salen en la ficha\ndel resultado. Un campo que no existe se rechaza en vez de ignorarse, para que\nuna errata no lance un backtest distinto del que se quería.",
+        "examples": [
+          {
+            "estrategias": [
+              "oraculo",
+              "persistencia"
+            ],
+            "fin": "2026-10-31",
+            "inicio": "2026-10-01"
+          }
+        ]
+      },
+      "Precios": {
+        "properties": {
+          "fuente": {
+            "$ref": "#/components/schemas/Fuente",
+            "description": "De dónde se descargaron."
+          },
+          "serie": {
+            "type": "string",
+            "title": "Serie",
+            "description": "La serie dentro de esa fuente; `600` es el precio spot."
+          },
+          "zona": {
+            "type": "string",
+            "title": "Zona",
+            "description": "Zona de precio, `ES` para España."
+          },
+          "unidad": {
+            "type": "string",
+            "title": "Unidad",
+            "description": "Unidad de los valores."
+          },
+          "dias": {
+            "type": "integer",
+            "title": "Dias",
+            "description": "Cuántos días peninsulares traen datos."
+          },
+          "periodos": {
+            "items": {
+              "$ref": "#/components/schemas/PeriodoDePrecio"
+            },
+            "type": "array",
+            "title": "Periodos",
+            "description": "Un periodo por cuarto de hora (o por hora, antes del 1 de octubre de 2025), en orden. Los días que no estén descargados no aparecen."
+          }
+        },
+        "type": "object",
+        "required": [
+          "fuente",
+          "serie",
+          "zona",
+          "unidad",
+          "dias",
+          "periodos"
+        ],
+        "title": "Precios",
+        "description": "Los precios guardados de un rango de días."
+      },
+      "Resultado": {
+        "properties": {
+          "ejecucion": {
+            "$ref": "#/components/schemas/Ejecucion"
+          },
+          "metricas": {
+            "items": {
+              "$ref": "#/components/schemas/Metricas"
+            },
+            "type": "array",
+            "title": "Metricas",
+            "description": "Una fila por estrategia, en orden."
+          }
+        },
+        "type": "object",
+        "required": [
+          "ejecucion",
+          "metricas"
+        ],
+        "title": "Resultado",
+        "description": "Un backtest guardado: con qué se calculó y qué salió."
+      },
+      "Salud": {
+        "properties": {
+          "estado": {
+            "type": "string",
+            "title": "Estado",
+            "description": "`ok` mientras la API responda."
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "Versión del paquete que está sirviendo."
+          }
+        },
+        "type": "object",
+        "required": [
+          "estado",
+          "version"
+        ],
+        "title": "Salud",
+        "description": "Que la API está viva. La usa el ``HEALTHCHECK`` del contenedor."
+      },
+      "VersionDelCodigo": {
+        "properties": {
+          "commit": {
+            "type": "string",
+            "title": "Commit",
+            "description": "El commit, abreviado."
+          },
+          "cambios_sin_commit": {
+            "type": "boolean",
+            "title": "Cambios Sin Commit",
+            "description": "Si había cambios sin guardar: entonces el commit no basta para repetirlo."
+          }
+        },
+        "type": "object",
+        "required": [
+          "commit",
+          "cambios_sin_commit"
+        ],
+        "title": "VersionDelCodigo",
+        "description": "Con qué código se corrió, para poder repetirlo."
+      }
+    }
+  }
+}
