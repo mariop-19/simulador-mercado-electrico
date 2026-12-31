@@ -19,40 +19,25 @@ columna       tipo                       ejemplo
 Todo se guarda en UTC y solo se pasa a hora peninsular para mostrarlo o para
 decidir a qué día pertenece un periodo. Un "día" del mercado es siempre un día
 peninsular: va de las 00:00 a las 24:00 de Madrid y dura 23, 24 o 25 horas.
+
+Este módulo define qué significa cada dato y no depende de ninguna librería de
+tablas. Cómo se escribe en Parquet es cosa del almacén de disco
+(``ingesta.tablas``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-import pandas as pd
-import pyarrow as pa
-
 # Hora oficial de la España peninsular, con sus cambios de hora.
 HORA_PENINSULAR = ZoneInfo("Europe/Madrid")
 
-# El esquema fija el tipo de cada columna. Construir las tablas a partir de él
-# (y no dejar que pandas adivine los tipos) garantiza que todos los Parquet sean
-# iguales: una tabla vacía tiene los mismos tipos que una llena.
-ESQUEMA = pa.schema(
-    [
-        ("fuente", pa.string()),
-        ("serie", pa.string()),
-        ("zona", pa.string()),
-        ("inicio", pa.timestamp("us", tz="UTC")),
-        ("duracion", pa.duration("us")),
-        ("valor", pa.float64()),
-        ("unidad", pa.string()),
-    ]
-)
-COLUMNAS = tuple(ESQUEMA.names)
-
 
 class Punto(Protocol):
-    """Lo mínimo que necesita ``tabla`` de cada punto de una serie.
+    """Un periodo de una serie: cuándo empieza, cuánto dura y qué valor tiene.
 
     Es un ``Protocol``: vale cualquier objeto con estos tres atributos, sin
     heredar de nada. Así el dominio no depende de los modelos de cada fuente
@@ -65,32 +50,6 @@ class Punto(Protocol):
     def duracion(self) -> timedelta: ...
     @property
     def valor(self) -> float: ...
-
-
-def tabla(fuente: str, serie: str, zona: str, unidad: str, puntos: Iterable[Punto]) -> pd.DataFrame:
-    """Construye la tabla canónica de una serie, con los tipos de ``ESQUEMA``.
-
-    Los puntos se guardan en el orden recibido; se espera que vengan ordenados
-    por ``inicio`` y con los instantes en UTC (o al menos con zona horaria:
-    pyarrow los convierte a UTC).
-    """
-    puntos = list(puntos)
-    n = len(puntos)
-    columnas = {
-        "fuente": [fuente] * n,
-        "serie": [serie] * n,
-        "zona": [zona] * n,
-        "inicio": [p.inicio for p in puntos],
-        "duracion": [p.duracion for p in puntos],
-        "valor": [p.valor for p in puntos],
-        "unidad": [unidad] * n,
-    }
-    return pa.Table.from_pydict(columnas, schema=ESQUEMA).to_pandas()
-
-
-def tabla_vacia() -> pd.DataFrame:
-    """Una tabla canónica sin filas, pero con las columnas y los tipos correctos."""
-    return ESQUEMA.empty_table().to_pandas()
 
 
 # --- El día peninsular ------------------------------------------------------

@@ -7,7 +7,6 @@ from pathlib import Path
 
 from simulador.dominio.bateria import ParametrosBateria
 from simulador.dominio.calendario import periodos_del_dia
-from simulador.dominio.canonico import tabla
 from simulador.dominio.precios import PreciosDia
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.comun import PuntoPrecio
@@ -99,5 +98,5 @@ def llenar(raiz: Path, desde: date, hasta: date, fuente: str = "esios", faltan=(
                 PuntoPrecio(inicio=p.inicio, duracion=p.duracion, valor=v)
                 for p, v in zip(dados.periodos, dados.valores, strict=True)
             ]
-            almacen.guardar_dia(fuente, "600", dia, tabla(fuente, "600", "ES", "EUR/MWh", puntos))
+            almacen.guardar_dia(fuente, "600", "ES", dia, "EUR/MWh", puntos)
         dia += timedelta(days=1)

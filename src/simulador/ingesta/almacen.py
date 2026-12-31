@@ -8,10 +8,10 @@ Estructura bajo la carpeta raíz (``DATA_DIR``, por defecto ``./data``)::
       bruto/<fuente>/<conjunto>/<desde>_<hasta>__<descargado>.<extension>
           cada respuesta de la API, byte a byte, tal como llegó
 
-Un fichero por día hace que saber si un día ya está descargado sea comprobar si
-existe su fichero, y encaja con la clave de DynamoDB prevista para la fase 4
-(``PRECIO#ES#2026-11-28``). Los brutos permiten reprocesar el histórico si
-cambia la normalización, sin volver a llamar a la API.
+Un fichero por día hace que saber si un día ya está descargado sea mirar su
+fichero, y es la misma unidad que tendrá en la nube: un item por serie y día
+(ADR-0008). Los brutos permiten reprocesar el histórico si cambia la
+normalización, sin volver a llamar a la API.
 
 Los ficheros se escriben primero con extensión ``.tmp`` y luego se renombran.
 Si el proceso se corta a mitad, no queda un Parquet a medias que parezca un día
@@ -20,7 +20,7 @@ ya descargado.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -28,12 +28,17 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from simulador.dominio.canonico import ESQUEMA, dia_peninsular, tabla_vacia
+from simulador.dominio.canonico import Punto, dia_peninsular
 from simulador.dominio.precios import PreciosDia, SinPrecios, al_calendario
+from simulador.ingesta.puertos import GuardadoConOtraZona
+from simulador.ingesta.tablas import ESQUEMA, tabla, tabla_vacia
 
 
 class Almacen:
-    """Lee y escribe los datos de una carpeta raíz. No sabe nada de ninguna API concreta."""
+    """Lee y escribe los datos de una carpeta raíz. No sabe nada de ninguna API concreta.
+
+    Para la ingesta es un ``AlmacenDeIngesta``; además, sabe leer lo guardado.
+    """
 
     def __init__(self, raiz: Path) -> None:
         self.raiz = Path(raiz)
@@ -44,9 +49,21 @@ class Almacen:
         """Dónde está (o estará) el Parquet de una serie para un día peninsular."""
         return self.raiz / "canonico" / fuente / serie / f"{dia:%Y-%m-%d}.parquet"
 
-    def tiene_dia(self, fuente: str, serie: str, dia: date) -> bool:
-        """Si ese día de esa serie ya está guardado."""
-        return self.ruta_dia(fuente, serie, dia).exists()
+    def tiene_dia(self, fuente: str, serie: str, zona: str, dia: date) -> bool:
+        """Si ese día ya está guardado para esa zona.
+
+        La ruta no lleva la zona, así que en una carpeta cabe una sola por día.
+
+        Raises:
+            GuardadoConOtraZona: si el fichero del día existe, pero es de otra.
+        """
+        guardadas = self.zonas_del_dia(fuente, serie, dia)
+        if guardadas and zona not in guardadas:
+            raise GuardadoConOtraZona(
+                f"ya está guardado con la zona {', '.join(sorted(guardadas))}; "
+                "usa --forzar para sobrescribirlo o otra carpeta de datos"
+            )
+        return bool(guardadas)
 
     def zonas_del_dia(self, fuente: str, serie: str, dia: date) -> set[str]:
         """Las zonas que hay dentro del fichero de un día, o un conjunto vacío si no existe.
@@ -54,37 +71,37 @@ class Almacen:
         La ruta no lleva la zona, así que el fichero de un día guarda la zona (o
         las zonas) que se descargaron. Esto es lo que permite saber cuál es sin
         leer el fichero entero: solo se lee la columna ``zona``.
-
-        Lo usa la ingesta de ESIOS, donde un mismo indicador se publica para
-        varias zonas (España, Portugal, Francia), para no dar por descargado un
-        día que está guardado con otra zona.
         """
         ruta = self.ruta_dia(fuente, serie, dia)
         if not ruta.exists():
             return set()
         return set(pd.read_parquet(ruta, columns=["zona"])["zona"])
 
-    def guardar_dia(self, fuente: str, serie: str, dia: date, datos: pd.DataFrame) -> Path:
-        """Guarda la tabla canónica de un día, sustituyendo la que hubiera.
+    def guardar_dia(
+        self, fuente: str, serie: str, zona: str, dia: date, unidad: str, puntos: Sequence[Punto]
+    ) -> str:
+        """Guarda los puntos de un día en su Parquet, sustituyendo el que hubiera.
+
+        Devuelve la ruta del fichero.
 
         Raises:
-            ValueError: si la tabla trae filas de otra fuente, otra serie u otro
-                día. Protege de guardar datos en el fichero equivocado.
-            pyarrow.ArrowException: si las columnas no cumplen el esquema canónico.
+            ValueError: si algún punto es de otro día. Protege de guardar datos
+                en el fichero equivocado.
         """
-        if not datos["fuente"].eq(fuente).all() or not datos["serie"].eq(serie).all():
-            raise ValueError(f"La tabla tiene filas que no son de {fuente}/{serie}")
-        dias = {dia_peninsular(t) for t in datos["inicio"]}
-        if dias - {dia}:
-            otros = ", ".join(str(d) for d in sorted(dias - {dia}))
-            raise ValueError(f"La tabla del {dia} trae periodos de otros días: {otros}")
+        otros = sorted({dia_peninsular(p.inicio) for p in puntos} - {dia})
+        if otros:
+            raise ValueError(
+                f"Los puntos del {dia} traen periodos de otros días: "
+                f"{', '.join(str(d) for d in otros)}"
+            )
 
-        # ``schema=ESQUEMA`` obliga a que los tipos sean los canónicos (y falla
-        # si falta una columna); ``preserve_index=False`` no guarda el índice.
-        tabla = pa.Table.from_pandas(datos, schema=ESQUEMA, preserve_index=False)
+        # ``preserve_index=False`` no guarda el índice de pandas en el fichero.
+        datos = pa.Table.from_pandas(
+            tabla(fuente, serie, zona, unidad, puntos), schema=ESQUEMA, preserve_index=False
+        )
         ruta = self.ruta_dia(fuente, serie, dia)
-        _escribir_atomico(ruta, lambda tmp: pq.write_table(tabla, tmp))
-        return ruta
+        _escribir_atomico(ruta, lambda tmp: pq.write_table(datos, tmp))
+        return str(ruta)
 
     def leer(self, fuente: str, serie: str, inicio: date, fin: date) -> pd.DataFrame:
         """Junta los días guardados de ``inicio`` a ``fin`` (incluidos), ordenados por ``inicio``.
@@ -136,12 +153,12 @@ class Almacen:
         contenido: bytes,
         extension: str = "json",
         descargado: datetime | None = None,
-    ) -> Path:
+    ) -> str:
         """Guarda una respuesta de la API tal como llegó.
 
         El nombre lleva el rango pedido y el instante de la descarga, en UTC. Así
         una segunda descarga del mismo rango (por ejemplo, con ``--forzar``) no
-        pisa la anterior y se ve qué cambió entre una y otra.
+        pisa la anterior y se ve qué cambió entre una y otra. Devuelve la ruta.
 
         Args:
             fuente: la fuente, por ejemplo ``"redata"``.
@@ -155,7 +172,7 @@ class Almacen:
         nombre = f"{desde:%Y-%m-%d}_{hasta:%Y-%m-%d}__{descargado:%Y%m%dT%H%M%SZ}.{extension}"
         ruta = self.raiz / "bruto" / fuente / conjunto / nombre
         _escribir_atomico(ruta, lambda tmp: tmp.write_bytes(contenido))
-        return ruta
+        return str(ruta)
 
 
 def _escribir_atomico(ruta: Path, escribir: Callable[[Path], object]) -> None:

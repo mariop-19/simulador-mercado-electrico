@@ -1,6 +1,7 @@
 """Tests de la descarga incremental de OMIE al almacén, sin red."""
 
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import httpx
 import pytest
@@ -8,10 +9,10 @@ import respuestas_omie as falso
 import respx
 from respuestas_omie import QUINCE_MIN, UNA_HORA, URL_DESCARGA, URL_LISTADO, ficheros_pedidos
 
-from simulador.dominio.canonico import COLUMNAS
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.descarga import descargar_omie
 from simulador.ingesta.omie import URL_BASE, ClienteOMIE, serie_desde_bruto
+from simulador.ingesta.tablas import COLUMNAS
 
 
 @pytest.fixture
@@ -50,7 +51,7 @@ def test_guarda_un_parquet_canonico_por_dia_y_el_bruto(cliente, almacen):
     assert datos["inicio"].iloc[0] == datetime(2026, 12, 1, 23, 0, tzinfo=UTC)
 
     # El bruto se guarda tal cual, con la versión de OMIE como extensión.
-    primero = resumen.brutos[0]
+    primero = Path(resumen.brutos[0])
     assert primero.parent == almacen.raiz / "bruto" / "omie" / "marginalpdbc"
     assert primero.name.startswith("2026-12-02_2026-12-02__") and primero.suffix == ".1"
     assert serie_desde_bruto(primero.read_bytes(), "PT").puntos[0].valor == falso.precio(
@@ -92,7 +93,7 @@ def test_pide_la_version_que_dice_el_listado(cliente, almacen):
 
     assert ficheros_pedidos(descargas) == ["marginalpdbc_20251030.3"]
     assert resumen.guardados == [("600", dia)]
-    assert resumen.brutos[0].suffix == ".3"
+    assert Path(resumen.brutos[0]).suffix == ".3"
 
 
 @respx.mock
@@ -103,7 +104,7 @@ def test_los_dias_antiguos_salen_del_zip_anual_que_se_pide_una_vez(cliente, alma
 
     assert ficheros_pedidos(descargas) == ["marginalpdbc_2022.zip"]
     assert len(resumen.guardados) == 3 and resumen.errores == []
-    [bruto] = resumen.brutos
+    [bruto] = map(Path, resumen.brutos)
     assert bruto.name.startswith("2022-01-01_2022-12-31__") and bruto.suffix == ".zip"
     datos = almacen.leer("omie", "600", date(2022, 3, 27), date(2022, 3, 27))
     assert len(datos) == 23 and set(datos["duracion"]) == {UNA_HORA}

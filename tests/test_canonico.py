@@ -1,18 +1,14 @@
-"""Tests del modelo canónico y del calendario de días peninsulares."""
+"""Tests del día peninsular: a qué día pertenece un periodo y cuándo está completo."""
 
 from datetime import UTC, date, datetime, timedelta
 
-import pandas as pd
 from respuestas_redata import QUINCE_MIN, UNA_HORA, instantes
 
 from simulador.dominio.canonico import (
-    COLUMNAS,
     cubre_el_dia,
     dia_peninsular,
     duracion_del_dia,
     limites_del_dia,
-    tabla,
-    tabla_vacia,
 )
 from simulador.ingesta.comun import PuntoPrecio
 
@@ -22,26 +18,6 @@ def _puntos(dia: date, paso: timedelta) -> list[PuntoPrecio]:
         PuntoPrecio(inicio=t, duracion=paso, valor=float(i))
         for i, t in enumerate(instantes(dia, paso))
     ]
-
-
-def test_la_tabla_tiene_las_columnas_y_los_tipos_canonicos():
-    datos = tabla("redata", "600", "ES", "EUR/MWh", _puntos(date(2026, 11, 27), QUINCE_MIN))
-
-    assert tuple(datos.columns) == COLUMNAS
-    assert len(datos) == 96
-    assert str(datos["inicio"].dtype) == "datetime64[us, UTC]"
-    assert str(datos["duracion"].dtype) == "timedelta64[us]"
-    assert str(datos["valor"].dtype) == "float64"
-    assert datos["inicio"].iloc[0] == pd.Timestamp("2026-11-26 23:00", tz="UTC")
-    assert set(datos["fuente"]) == {"redata"}
-    assert set(datos["unidad"]) == {"EUR/MWh"}
-
-
-def test_la_tabla_vacia_tiene_los_mismos_tipos():
-    llena = tabla("redata", "600", "ES", "EUR/MWh", _puntos(date(2026, 11, 27), QUINCE_MIN))
-
-    assert tabla_vacia().dtypes.equals(llena.dtypes)
-    assert tabla("redata", "600", "ES", "EUR/MWh", []).dtypes.equals(llena.dtypes)
 
 
 def test_el_dia_peninsular_empieza_a_las_23_utc_en_invierno_y_a_las_22_en_verano():
