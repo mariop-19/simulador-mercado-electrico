@@ -9,7 +9,6 @@ import respuestas_redata as falso
 import respx
 from respuestas_redata import URL
 
-from simulador.dominio.canonico import tabla
 from simulador.ingesta.__main__ import main
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.omie import serie_desde_bruto as serie_omie
@@ -199,7 +198,7 @@ def _guardar_las_tres(raiz, dia, cambiar_redata=None):
     puntos = list(serie_omie(falso_omie.fichero(dia)).puntos)
     for fuente in ("omie", "redata", "esios"):
         propios = cambiar_redata(puntos) if fuente == "redata" and cambiar_redata else puntos
-        almacen.guardar_dia(fuente, "600", dia, tabla(fuente, "600", "ES", "EUR/MWh", propios))
+        almacen.guardar_dia(fuente, "600", "ES", dia, "EUR/MWh", propios)
 
 
 def test_validar_sale_con_0_si_todo_cuadra(tmp_path, capsys):
@@ -256,8 +255,8 @@ def test_validar_cuenta_los_dias_agrupados_de_2025(tmp_path, capsys):
         for p in horarios
         for k in range(4)
     ]
-    almacen.guardar_dia("omie", "600", dia, tabla("omie", "600", "ES", "EUR/MWh", horarios))
-    almacen.guardar_dia("esios", "600", dia, tabla("esios", "600", "ES", "EUR/MWh", cuartos))
+    almacen.guardar_dia("omie", "600", "ES", dia, "EUR/MWh", horarios)
+    almacen.guardar_dia("esios", "600", "ES", dia, "EUR/MWh", cuartos)
 
     codigo = main(["validar", "2025-06-01", "--fuente", "esios", "--data-dir", str(tmp_path)])
 

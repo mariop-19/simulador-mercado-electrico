@@ -7,7 +7,6 @@ import respuestas_omie as falso
 from respuestas_omie import QUINCE_MIN, UNA_HORA
 
 from simulador.dominio.calendario import periodos_del_dia
-from simulador.dominio.canonico import tabla
 from simulador.dominio.precios import (
     NoCubreElDia,
     NoEncajaEnElCalendario,
@@ -131,7 +130,7 @@ def almacen(tmp_path):
 
 
 def guardar(almacen, dia, puntos_dia, zona="ES", fuente="esios"):
-    almacen.guardar_dia(fuente, "600", dia, tabla(fuente, "600", zona, "EUR/MWh", puntos_dia))
+    almacen.guardar_dia(fuente, "600", zona, dia, "EUR/MWh", puntos_dia)
 
 
 def test_el_almacen_sirve_los_precios_sobre_el_calendario(almacen):

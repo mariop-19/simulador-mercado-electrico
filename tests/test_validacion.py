@@ -6,7 +6,6 @@ import pytest
 import respuestas_omie as falso
 from respuestas_omie import QUINCE_MIN, UNA_HORA
 
-from simulador.dominio.canonico import tabla
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.comun import PuntoPrecio
 from simulador.ingesta.omie import serie_desde_bruto
@@ -26,7 +25,7 @@ def puntos_de_omie(dia: date = DIA, zona: str = "ES") -> list[PuntoPrecio]:
 
 
 def guardar(almacen: Almacen, fuente: str, puntos, dia: date = DIA, zona: str = "ES") -> None:
-    almacen.guardar_dia(fuente, "600", dia, tabla(fuente, "600", zona, "EUR/MWh", puntos))
+    almacen.guardar_dia(fuente, "600", zona, dia, "EUR/MWh", puntos)
 
 
 def con_precio(puntos, indice: int, valor: float) -> list[PuntoPrecio]:

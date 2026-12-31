@@ -1,5 +1,8 @@
 """Descarga incremental: pide a la API solo los días que faltan en el almacén y los guarda.
 
+No sabe qué almacén es: lo recibe y escribe en él por el puerto ``AlmacenDeIngesta``.
+Tampoco usa pandas, y tiene que seguir así para caber en una Lambda (ADR-0010).
+
 Hay una función por fuente, porque cada una se organiza de una forma distinta,
 pero todas comparten el ``Resumen`` y la forma de decidir qué días faltan. La
 diferencia está en qué trae una petición:
@@ -15,15 +18,15 @@ diferencia está en qué trae una petición:
 
 Recorrido de ``descargar_redata(cliente, almacen, inicio, fin)``::
 
-    1. Días pendientes: los del rango a los que les falta el Parquet de alguna serie.
+    1. Días pendientes: los del rango a los que les falta alguna serie en el almacén.
        Los que ya están completos no se vuelven a pedir.
     2. Los pendientes se agrupan en rachas de días seguidos, y cada racha en
        tramos de ≤ 31 días. Una petición por tramo.
     3. Por cada tramo:
          a. descarga el JSON y lo guarda en bruto, antes de tocarlo;
          b. lo normaliza para cada serie pedida (las dos vienen en la misma respuesta);
-         c. reparte los puntos por día peninsular y guarda un Parquet canónico por
-            día, pero solo si el día está completo. Un día a medias no se guarda,
+         c. reparte los puntos por día peninsular y guarda cada día por separado,
+            pero solo si está completo. Un día a medias no se guarda,
             así que la próxima ejecución lo vuelve a pedir.
     4. Si un tramo falla (por ejemplo, un 502 porque el día aún no está publicado),
        se anota y se sigue con los demás.
@@ -36,10 +39,8 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from pathlib import Path
 
-from simulador.dominio.canonico import cubre_el_dia, dia_peninsular, tabla
-from simulador.ingesta.almacen import Almacen
+from simulador.dominio.canonico import cubre_el_dia, dia_peninsular
 from simulador.ingesta.comun import PuntoPrecio, tramos
 from simulador.ingesta.esios import DIAS_MAXIMOS_POR_PETICION as DIAS_MAXIMOS_ESIOS
 from simulador.ingesta.esios import FUENTE as FUENTE_ESIOS
@@ -66,6 +67,7 @@ from simulador.ingesta.omie import FUENTE as FUENTE_OMIE
 from simulador.ingesta.omie import SERIE_PRECIO_SPOT as SERIE_OMIE
 from simulador.ingesta.omie import ZONA_ESPANA as ZONA_ESPANA_OMIE
 from simulador.ingesta.omie import serie_desde_bruto as serie_omie
+from simulador.ingesta.puertos import AlmacenDeIngesta, GuardadoConOtraZona
 from simulador.ingesta.redata import (
     CONJUNTO_PRECIOS,
     SERIE_PRECIO_SPOT,
@@ -89,23 +91,24 @@ class Resumen:
     va en la columna ``serie`` del modelo canónico.
 
     Atributos:
-        guardados: pares (serie, día) que se han escrito en Parquet.
+        guardados: pares (serie, día) que se han guardado en el almacén.
         ya_estaban: días que no se pidieron porque ya estaban todas sus series.
         incompletos: pares (serie, día) que llegaron a medias y no se guardaron.
         errores: un mensaje por cada tramo o serie que falló.
-        brutos: las respuestas en bruto guardadas.
+        brutos: dónde ha quedado cada respuesta en bruto: una ruta, o su dirección
+            en la nube.
     """
 
     guardados: list[tuple[str, date]] = field(default_factory=list)
     ya_estaban: list[date] = field(default_factory=list)
     incompletos: list[tuple[str, date]] = field(default_factory=list)
     errores: list[str] = field(default_factory=list)
-    brutos: list[Path] = field(default_factory=list)
+    brutos: list[str] = field(default_factory=list)
 
 
 def descargar_redata(
     cliente: ClienteREData,
-    almacen: Almacen,
+    almacen: AlmacenDeIngesta,
     inicio: date,
     fin: date,
     series: Sequence[str] = (SERIE_PRECIO_SPOT,),
@@ -134,7 +137,7 @@ def descargar_redata(
     dias = [inicio + timedelta(days=n) for n in range((fin - inicio).days + 1)]
     pendientes = []
     for dia in dias:
-        if forzar or not all(almacen.tiene_dia(FUENTE_REDATA, s, dia) for s in series):
+        if forzar or not all(almacen.tiene_dia(FUENTE_REDATA, s, ZONA, dia) for s in series):
             pendientes.append(dia)
         else:
             resumen.ya_estaban.append(dia)
@@ -148,14 +151,14 @@ def descargar_redata(
 
 def _procesar_tramo(
     cliente: ClienteREData,
-    almacen: Almacen,
+    almacen: AlmacenDeIngesta,
     desde: date,
     hasta: date,
     series: Sequence[str],
     forzar: bool,
     resumen: Resumen,
 ) -> None:
-    """Descarga un tramo, guarda su bruto y guarda en Parquet los días completos de cada serie."""
+    """Descarga un tramo, guarda su bruto y guarda los días completos de cada serie."""
     log.info("Pidiendo a REData del %s al %s", desde, hasta)
     try:
         bruto = cliente.descargar(desde, hasta)
@@ -184,21 +187,20 @@ def _procesar_tramo(
         for n in range((hasta - desde).days + 1):
             dia = desde + timedelta(days=n)
             # El día pudo pedirse solo porque le faltaba otra serie: esta no se toca.
-            if not forzar and almacen.tiene_dia(FUENTE_REDATA, id_serie, dia):
+            if not forzar and almacen.tiene_dia(FUENTE_REDATA, id_serie, ZONA, dia):
                 continue
             puntos = por_dia.get(dia, [])
             if not cubre_el_dia(dia, puntos):
                 log.warning("Serie %s del %s incompleta (%d puntos)", id_serie, dia, len(puntos))
                 resumen.incompletos.append((id_serie, dia))
                 continue
-            datos = tabla(FUENTE_REDATA, id_serie, ZONA, serie.unidad, puntos)
-            almacen.guardar_dia(FUENTE_REDATA, id_serie, dia, datos)
+            almacen.guardar_dia(FUENTE_REDATA, id_serie, ZONA, dia, serie.unidad, puntos)
             resumen.guardados.append((id_serie, dia))
 
 
 def descargar_esios(
     cliente: ClienteESIOS,
-    almacen: Almacen,
+    almacen: AlmacenDeIngesta,
     inicio: date,
     fin: date,
     indicadores: Sequence[str] = (INDICADOR_PRECIO_SPOT,),
@@ -211,10 +213,10 @@ def descargar_esios(
     ESIOS trae un solo indicador (con todas sus zonas). Por eso pedir dos
     indicadores cuesta el doble de peticiones.
 
-    Como la ruta del almacén no lleva la zona, un día ya guardado se considera
-    descargado solo si lo está **para esta zona**. Si está guardado con otra, no
-    se sobrescribe por sorpresa: se anota como error y se sigue. Para cambiar de
-    zona en la misma carpeta hay que usar ``forzar``.
+    Un día ya guardado se considera descargado solo si lo está **para esta
+    zona**. Si el almacén solo admite una por día, como el de disco, y tiene
+    otra, no se sobrescribe por sorpresa: se anota como error y se sigue. Para
+    cambiar de zona en la misma carpeta hay que usar ``forzar``.
 
     Args:
         cliente: cliente de ESIOS, abierto y con su token.
@@ -243,18 +245,14 @@ def descargar_esios(
         # lo están todos, el día no se pide, como en REData.
         omitidos = 0
         for indicador in indicadores:
-            guardadas = almacen.zonas_del_dia(FUENTE_ESIOS, indicador, dia)
-            if forzar or not guardadas:
-                pendientes[indicador].append(dia)
-            elif zona in guardadas:
-                omitidos += 1
-            else:
-                otras = ", ".join(sorted(guardadas))
-                log.warning("Indicador %s del %s ya guardado con la zona %s", indicador, dia, otras)
-                resumen.errores.append(
-                    f"indicador {indicador}, {dia}: ya está guardado con la zona {otras}; "
-                    "usa --forzar para sobrescribirlo o otra carpeta de datos"
-                )
+            try:
+                if forzar or not almacen.tiene_dia(FUENTE_ESIOS, indicador, zona, dia):
+                    pendientes[indicador].append(dia)
+                else:
+                    omitidos += 1
+            except GuardadoConOtraZona as error:
+                log.warning("Indicador %s del %s: %s", indicador, dia, error)
+                resumen.errores.append(f"indicador {indicador}, {dia}: {error}")
         if omitidos == len(indicadores):
             resumen.ya_estaban.append(dia)
 
@@ -270,7 +268,7 @@ def descargar_esios(
 
 def _procesar_tramo_esios(
     cliente: ClienteESIOS,
-    almacen: Almacen,
+    almacen: AlmacenDeIngesta,
     indicador: str,
     desde: date,
     hasta: date,
@@ -317,21 +315,20 @@ def _procesar_tramo_esios(
         dia = desde + timedelta(days=n)
         # El día pudo pedirse por estar en medio de una racha: si ya está con
         # esta zona, no se toca.
-        if not forzar and zona in almacen.zonas_del_dia(FUENTE_ESIOS, indicador, dia):
+        if not forzar and almacen.tiene_dia(FUENTE_ESIOS, indicador, zona, dia):
             continue
         puntos = por_dia.get(dia, [])
         if not cubre_el_dia(dia, puntos):
             log.warning("Indicador %s del %s incompleto (%d puntos)", indicador, dia, len(puntos))
             resumen.incompletos.append((indicador, dia))
             continue
-        datos = tabla(FUENTE_ESIOS, indicador, zona, serie.unidad, puntos)
-        almacen.guardar_dia(FUENTE_ESIOS, indicador, dia, datos)
+        almacen.guardar_dia(FUENTE_ESIOS, indicador, zona, dia, serie.unidad, puntos)
         resumen.guardados.append((indicador, dia))
 
 
 def descargar_omie(
     cliente: ClienteOMIE,
-    almacen: Almacen,
+    almacen: AlmacenDeIngesta,
     inicio: date,
     fin: date,
     zona: str = ZONA_ESPANA_OMIE,
@@ -349,7 +346,7 @@ def descargar_omie(
        desaparece.
     3. Una petición por día pendiente (o una por año si va en un zip, que se
        reutiliza para todos sus días). El bruto se guarda antes de leerlo.
-    4. Se pasa a UTC y se guarda el Parquet, solo si cubre el día entero.
+    4. Se pasa a UTC y se guarda, solo si cubre el día entero.
 
     Un día que aún no está en el listado y es posterior al último publicado se
     anota como incompleto (se volverá a pedir); uno anterior que no está es un
@@ -367,18 +364,14 @@ def descargar_omie(
     pendientes = []
     for n in range((fin - inicio).days + 1):
         dia = inicio + timedelta(days=n)
-        guardadas = almacen.zonas_del_dia(FUENTE_OMIE, SERIE_OMIE, dia)
-        if forzar or not guardadas:
-            pendientes.append(dia)
-        elif zona in guardadas:
-            resumen.ya_estaban.append(dia)
-        else:
-            otras = ", ".join(sorted(guardadas))
-            log.warning("OMIE del %s ya guardado con la zona %s", dia, otras)
-            resumen.errores.append(
-                f"{dia}: ya está guardado con la zona {otras}; "
-                "usa --forzar para sobrescribirlo o otra carpeta de datos"
-            )
+        try:
+            if forzar or not almacen.tiene_dia(FUENTE_OMIE, SERIE_OMIE, zona, dia):
+                pendientes.append(dia)
+            else:
+                resumen.ya_estaban.append(dia)
+        except GuardadoConOtraZona as error:
+            log.warning("OMIE del %s: %s", dia, error)
+            resumen.errores.append(f"{dia}: {error}")
     if not pendientes:
         return resumen
 
@@ -410,8 +403,7 @@ def descargar_omie(
             # comprueba igualmente, como en las otras fuentes.
             resumen.incompletos.append((SERIE_OMIE, dia))
             continue
-        datos = tabla(FUENTE_OMIE, SERIE_OMIE, zona, serie.unidad, serie.puntos)
-        almacen.guardar_dia(FUENTE_OMIE, SERIE_OMIE, dia, datos)
+        almacen.guardar_dia(FUENTE_OMIE, SERIE_OMIE, zona, dia, serie.unidad, serie.puntos)
         resumen.guardados.append((SERIE_OMIE, dia))
 
     return resumen
@@ -419,7 +411,7 @@ def descargar_omie(
 
 def _fichero_omie(
     cliente: ClienteOMIE,
-    almacen: Almacen,
+    almacen: AlmacenDeIngesta,
     listado: Listado,
     dia: date,
     zips: dict[int, bytes],

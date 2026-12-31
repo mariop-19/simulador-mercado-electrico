@@ -1,6 +1,7 @@
 """Tests de la descarga incremental de ESIOS al almacén, sin red."""
 
 from datetime import date, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -8,10 +9,10 @@ import respuestas_esios as falso
 import respx
 from respuestas_esios import QUINCE_MIN, TOKEN, URL, rangos_pedidos
 
-from simulador.dominio.canonico import COLUMNAS
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.descarga import descargar_esios
 from simulador.ingesta.esios import INDICADOR_PVPC, URL_BASE, ClienteESIOS, serie_desde_brutos
+from simulador.ingesta.tablas import COLUMNAS
 
 
 @pytest.fixture
@@ -49,7 +50,7 @@ def test_guarda_un_parquet_canonico_por_dia_y_el_bruto(cliente, almacen, api):
     assert datos["valor"].min() >= 100.0 and datos["valor"].max() < 200.0
 
     # El bruto va en la carpeta del indicador y conserva las tres zonas.
-    [bruto] = resumen.brutos
+    [bruto] = map(Path, resumen.brutos)
     assert bruto.parent == almacen.raiz / "bruto" / "esios" / "indicador-600"
     assert bruto.name.startswith("2026-11-26_2026-11-27__")
     assert serie_desde_brutos([bruto.read_bytes()], "PT").puntos[0].valor == 200.0
@@ -161,7 +162,7 @@ def test_un_dia_incompleto_no_se_guarda_y_se_vuelve_a_pedir(cliente, almacen):
 
     assert resumen.guardados == [("600", date(2026, 11, 27))]
     assert resumen.incompletos == [("600", date(2026, 11, 28))]
-    assert not almacen.tiene_dia("esios", "600", date(2026, 11, 28))
+    assert not almacen.tiene_dia("esios", "600", "ES", date(2026, 11, 28))
 
     ruta.reset()
     descargar_esios(cliente, almacen, date(2026, 11, 27), date(2026, 11, 28))
@@ -224,7 +225,7 @@ def test_una_respuesta_con_formato_roto_guarda_el_bruto_pero_no_datos(cliente, a
 
     assert resumen.guardados == []
     assert len(resumen.errores) == 1 and "Formato de respuesta inesperado" in resumen.errores[0]
-    [bruto] = resumen.brutos
+    [bruto] = map(Path, resumen.brutos)
     assert bruto.read_text() == "<html>mantenimiento</html>"
 
 

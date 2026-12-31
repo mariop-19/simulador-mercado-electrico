@@ -1,6 +1,7 @@
 """Tests de la descarga incremental de REData al almacén, sin red."""
 
 from datetime import date, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -8,10 +9,10 @@ import respuestas_redata as falso
 import respx
 from respuestas_redata import QUINCE_MIN, URL, rangos_pedidos
 
-from simulador.dominio.canonico import COLUMNAS
 from simulador.ingesta.almacen import Almacen
 from simulador.ingesta.descarga import descargar_redata
 from simulador.ingesta.redata import SERIE_PVPC, URL_BASE, ClienteREData, serie_desde_brutos
+from simulador.ingesta.tablas import COLUMNAS
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def test_guarda_un_parquet_canonico_por_dia_y_el_bruto(cliente, almacen, api):
     assert set(datos["zona"]) == {"ES"} and set(datos["unidad"]) == {"EUR/MWh"}
 
     # El bruto es la respuesta entera (con el PVPC incluido) y se puede reprocesar.
-    [bruto] = resumen.brutos
+    [bruto] = map(Path, resumen.brutos)
     assert bruto.parent == almacen.raiz / "bruto" / "redata" / "precios-mercados-tiempo-real"
     assert bruto.name.startswith("2026-11-26_2026-11-27__")
     assert len(serie_desde_brutos([bruto.read_bytes()]).puntos) == 2 * 96
@@ -134,7 +135,7 @@ def test_un_dia_incompleto_no_se_guarda_y_se_vuelve_a_pedir(cliente, almacen):
 
     assert resumen.guardados == [("600", date(2026, 11, 27))]
     assert resumen.incompletos == [("600", date(2026, 11, 28))]
-    assert not almacen.tiene_dia("redata", "600", date(2026, 11, 28))
+    assert not almacen.tiene_dia("redata", "600", "ES", date(2026, 11, 28))
 
     ruta.reset()
     descargar_redata(cliente, almacen, date(2026, 11, 27), date(2026, 11, 28))
@@ -166,7 +167,7 @@ def test_una_respuesta_con_formato_roto_guarda_el_bruto_pero_no_datos(cliente, a
 
     assert resumen.guardados == []
     assert len(resumen.errores) == 1 and "Formato de respuesta inesperado" in resumen.errores[0]
-    [bruto] = resumen.brutos
+    [bruto] = map(Path, resumen.brutos)
     assert bruto.read_text() == "<html>mantenimiento</html>"
 
 
