@@ -1,5 +1,6 @@
 """Tests del cliente de ESIOS, sin red: las respuestas se simulan con respx."""
 
+import traceback
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
@@ -76,6 +77,35 @@ def test_el_token_viaja_en_la_cabecera_y_no_en_la_url(cliente):
 def test_un_token_vacio_es_error_de_configuracion():
     with pytest.raises(ValueError, match="ESIOS_TOKEN"):
         ClienteESIOS(token="   ")
+
+
+def test_un_salto_de_linea_al_pegar_el_token_no_molesta():
+    """Es lo típico al guardarlo en un fichero o en Parameter Store."""
+    with respx.mock:
+        ruta = respx.get(URL).respond(json=falso.dia_tipico(date(2026, 11, 27)))
+        with ClienteESIOS(token=f"{TOKEN}\n") as cliente:
+            cliente.descargar("600", date(2026, 11, 27), date(2026, 11, 27))
+
+    assert ruta.calls.last.request.headers["x-api-key"] == TOKEN
+
+
+@pytest.mark.parametrize("malo", ["SECRETO\nX-Otra: 1", "SECRETÓ"])
+def test_un_token_imposible_se_rechaza_sin_ensenarlo(malo):
+    with pytest.raises(ValueError, match="caracteres no válidos") as error:
+        ClienteESIOS(token=malo)
+    assert "SECRET" not in str(error.value)
+
+
+@pytest.mark.parametrize("fallo", [httpx.ReadTimeout, httpx.ConnectError, httpx.LocalProtocolError])
+@respx.mock
+def test_un_fallo_de_conexion_es_un_error_de_esios_que_no_ensena_el_token(cliente, fallo):
+    respx.get(URL).mock(side_effect=fallo(f"Illegal header value b'{TOKEN}'"))
+
+    with pytest.raises(ErrorESIOS, match=fallo.__name__) as error:
+        cliente.descargar("600", date(2026, 11, 27), date(2026, 11, 27))
+
+    # La traza completa es lo que Lambda escribe en el log.
+    assert TOKEN not in "".join(traceback.format_exception(error.value))
 
 
 @respx.mock

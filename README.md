@@ -92,7 +92,9 @@ src/simulador/
   estrategias/  implementaciones del contrato Estrategia
   backtest/     motor de backtest y liquidación
   api/          FastAPI
+  nube/         almacén en DynamoDB y S3, y la Lambda de ingesta
 config/           reglas del simulador: los parámetros de la batería
+infra/lambda/     cómo se construye el zip de la Lambda
 infra/terraform/  infraestructura como código
 docs/adr/         registro de decisiones de arquitectura
 tests/            pytest
@@ -103,7 +105,7 @@ tests/            pytest
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -e ".[dev,api]"
+pip install -e ".[dev,api,nube]"
 Copy-Item .env.example .env   # y rellena los tokens (ESIOS es opcional al principio)
 pytest
 ```
@@ -282,6 +284,23 @@ saber con qué código se calculó. En Linux, si la carpeta no es del usuario 10
 
 La API no tiene autenticación: es para usarla en local, no para exponerla a internet. Los
 endpoints, los topes y los errores están en [docs/api](docs/api/README.md).
+
+## La ingesta en AWS
+
+En construcción: el código está y se prueba con un AWS simulado, pero aún no hay nada desplegado.
+
+La Lambda ejecuta la misma descarga que `simulador-ingesta esios`, varias veces al día. Pide solo lo
+que falte entre hace una semana y mañana, y guarda los precios en DynamoDB y las respuestas en bruto
+en S3 ([ADR-0008](docs/adr/0008-dynamodb-con-un-item-por-serie-y-dia.md)). Solo avisa si en el último
+intento del día sigue faltando algo.
+
+```powershell
+python infra/lambda/empaquetar.py     # construye build/ingesta.zip, para Linux
+python -m simulador.nube subir        # lleva a AWS lo ya descargado, sin sobrescribir nada
+python -m simulador.nube comparar     # comprueba que está igual, precio a precio
+```
+
+Los dos últimos necesitan `TABLA_PRECIOS` y `BUCKET_BRUTOS` en `.env`, y una sesión de `aws login`.
 
 ## Documentación
 

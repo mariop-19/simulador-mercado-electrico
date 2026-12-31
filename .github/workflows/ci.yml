@@ -22,7 +22,7 @@ jobs:
           cache: pip
 
       - name: Instalar el proyecto
-        run: pip install -e ".[dev,api]"
+        run: pip install -e ".[dev,api,nube]"
 
       - name: Lint
         run: ruff check .
@@ -32,6 +32,29 @@ jobs:
 
       - name: Tests
         run: pytest
+
+  # Construye el zip de la Lambda de ingesta y lo prueba en la imagen de AWS, para que
+  # una dependencia que falta o que sobra se vea aqui y no al desplegar. No lo publica.
+  paquete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Construir el zip
+        run: python infra/lambda/empaquetar.py
+
+      - name: Arrancarlo como en Lambda
+        run: |
+          unzip -q build/ingesta.zip -d build/ingesta
+          docker run --rm --entrypoint python \
+            -v "$PWD/build/ingesta:/var/task:ro" \
+            -v "$PWD/infra/lambda/humo.py:/humo.py:ro" \
+            -e PYTHONPATH=/var/task \
+            public.ecr.aws/lambda/python:3.12 /humo.py
 
   # Construye la imagen y la arranca, para que el Dockerfile no se estropee sin
   # que nadie lo note. No la publica en ningun sitio.

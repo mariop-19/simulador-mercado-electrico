@@ -28,8 +28,9 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from simulador.dominio.canonico import Punto, dia_peninsular
+from simulador.dominio.canonico import Punto
 from simulador.dominio.precios import PreciosDia, SinPrecios, al_calendario
+from simulador.ingesta.comun import clave_bruto, comprobar_que_son_del_dia
 from simulador.ingesta.puertos import GuardadoConOtraZona
 from simulador.ingesta.tablas import ESQUEMA, tabla, tabla_vacia
 
@@ -88,13 +89,7 @@ class Almacen:
             ValueError: si algún punto es de otro día. Protege de guardar datos
                 en el fichero equivocado.
         """
-        otros = sorted({dia_peninsular(p.inicio) for p in puntos} - {dia})
-        if otros:
-            raise ValueError(
-                f"Los puntos del {dia} traen periodos de otros días: "
-                f"{', '.join(str(d) for d in otros)}"
-            )
-
+        comprobar_que_son_del_dia(dia, puntos)
         # ``preserve_index=False`` no guarda el índice de pandas en el fichero.
         datos = pa.Table.from_pandas(
             tabla(fuente, serie, zona, unidad, puntos), schema=ESQUEMA, preserve_index=False
@@ -156,9 +151,8 @@ class Almacen:
     ) -> str:
         """Guarda una respuesta de la API tal como llegó.
 
-        El nombre lleva el rango pedido y el instante de la descarga, en UTC. Así
-        una segunda descarga del mismo rango (por ejemplo, con ``--forzar``) no
-        pisa la anterior y se ve qué cambió entre una y otra. Devuelve la ruta.
+        El nombre lo pone ``clave_bruto``: descargar dos veces el mismo rango no
+        pisa la primera respuesta. Devuelve la ruta.
 
         Args:
             fuente: la fuente, por ejemplo ``"redata"``.
@@ -168,9 +162,9 @@ class Almacen:
             extension: ``"json"``, o ``"xml"`` para ENTSO-E.
             descargado: cuándo se descargó; por defecto, ahora.
         """
-        descargado = (descargado or datetime.now(UTC)).astimezone(UTC)
-        nombre = f"{desde:%Y-%m-%d}_{hasta:%Y-%m-%d}__{descargado:%Y%m%dT%H%M%SZ}.{extension}"
-        ruta = self.raiz / "bruto" / fuente / conjunto / nombre
+        ruta = self.raiz / clave_bruto(
+            fuente, conjunto, desde, hasta, descargado or datetime.now(UTC), extension
+        )
         _escribir_atomico(ruta, lambda tmp: tmp.write_bytes(contenido))
         return str(ruta)
 

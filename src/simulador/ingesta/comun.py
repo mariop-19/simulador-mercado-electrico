@@ -1,17 +1,21 @@
-"""Lo que comparten los clientes de las distintas fuentes: trocear rangos y deducir duraciones.
+"""Lo que comparten las fuentes y los almacenes: rangos, duraciones y nombres de los brutos.
 
 Ninguna de estas funciones hace peticiones ni sabe de ninguna API concreta: son
 funciones puras que solo transforman fechas e instantes. Viven aquí, y no dentro
 del cliente de una fuente, porque todos los clientes las necesitan: REData parte
 los rangos porque la API rechaza más de 31 días, y ESIOS los parte para que cada
-respuesta en bruto sea un fichero manejable.
+respuesta en bruto sea un fichero manejable. Los almacenes comparten las dos
+últimas: qué puntos son de un día y cómo se llama un bruto.
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel, ConfigDict
+
+from simulador.dominio.canonico import Punto, dia_peninsular
 
 
 def tramos(inicio: date, fin: date, dias_maximos: int) -> list[tuple[date, date]]:
@@ -104,3 +108,30 @@ class PuntoPrecio(BaseModel):
     inicio: datetime
     duracion: timedelta
     valor: float
+
+
+def comprobar_que_son_del_dia(dia: date, puntos: Sequence[Punto]) -> None:
+    """Protege de guardar unos datos en el sitio de otro día.
+
+    Raises:
+        ValueError: si algún punto es de otro día peninsular.
+    """
+    otros = sorted({dia_peninsular(p.inicio) for p in puntos} - {dia})
+    if otros:
+        raise ValueError(
+            f"Los puntos del {dia} traen periodos de otros días: {', '.join(map(str, otros))}"
+        )
+
+
+def clave_bruto(
+    fuente: str, conjunto: str, desde: date, hasta: date, descargado: datetime, extension: str
+) -> str:
+    """Dónde va una respuesta en bruto, relativo a la raíz del almacén.
+
+    Es la misma en disco y en S3. El nombre lleva el rango pedido y el instante de
+    la descarga, en UTC: una segunda descarga del mismo rango (por ejemplo, con
+    ``--forzar``) no pisa la anterior y se ve qué cambió entre una y otra.
+    """
+    momento = descargado.astimezone(UTC)
+    nombre = f"{desde:%Y-%m-%d}_{hasta:%Y-%m-%d}__{momento:%Y%m%dT%H%M%SZ}.{extension}"
+    return f"bruto/{fuente}/{conjunto}/{nombre}"

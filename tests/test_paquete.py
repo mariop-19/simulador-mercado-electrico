@@ -11,5 +11,5 @@ def test_el_paquete_se_importa():
 
 
 def test_los_subpaquetes_existen():
-    for modulo in ("ingesta", "dominio", "estrategias", "backtest", "api"):
+    for modulo in ("ingesta", "dominio", "estrategias", "backtest", "api", "nube"):
         assert importlib.import_module(f"simulador.{modulo}") is not None
