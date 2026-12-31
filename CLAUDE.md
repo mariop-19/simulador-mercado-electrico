@@ -22,7 +22,7 @@ respuestas.
 En Windows, desde la raíz del proyecto (`config/` y `data/` se buscan relativos a ella):
 
 ```powershell
-.venv\Scripts\python.exe -m pip install -e ".[dev,api]"    # los tests de la API necesitan [api]
+.venv\Scripts\python.exe -m pip install -e ".[dev,api,nube]"  # los tests necesitan los tres
 .venv\Scripts\python.exe -m pytest tests/test_servicio.py  # un fichero, mientras trabajas
 .venv\Scripts\python.exe -m pytest                         # todo: más de un minuto
 .venv\Scripts\python.exe -m ruff check .
@@ -32,6 +32,7 @@ En Windows, desde la raíz del proyecto (`config/` y `data/` se buscan relativos
 .venv\Scripts\python.exe -m simulador.backtest 2026-10-01 2026-10-31
 .venv\Scripts\python.exe -m uvicorn simulador.api.app:crear_app --factory --reload
 .venv\Scripts\python.exe -m simulador.api.openapi            # si cambia el contrato de la API
+.venv\Scripts\python.exe infra/lambda/empaquetar.py             # el zip de la Lambda de ingesta
 ```
 
 ## Reglas que no se rompen
@@ -54,6 +55,9 @@ En Windows, desde la raíz del proyecto (`config/` y `data/` se buscan relativos
 - `backtest/servicio.py` (`Peticion` → `lanzar`) es el único montaje de un backtest. La CLI y la
   API traducen y lo llaman; no lo copian.
 - Una estrategia nueva se da de alta en `estrategias/registro.py`: la CLI y la API leen de ahí.
+- La descarga escribe por el puerto de `ingesta/puertos.py`. Ni ella, ni `dominio/`, ni
+  `nube/almacen.py` y `nube/manejador.py` pueden importar pandas: van en el zip de la Lambda
+  (ADR-0010). Sus versiones están en `infra/lambda/requirements.txt`.
 - En `api/`, los endpoints leen por los puertos de `puertos.py`, no del disco (ADR-0006), y no
   construyen `HTTPException`: dejan subir la excepción y `errores.py` la convierte en
   `{"error": código, "detalle": frase}`.
@@ -63,7 +67,7 @@ En Windows, desde la raíz del proyecto (`config/` y `data/` se buscan relativos
 - Unidades en el nombre: `precio_eur_mwh`, `potencia_mw`, `beneficio_eur`.
 - Docstrings y comentarios explican el porqué, no lo que ya dice el código.
 - Python 3.12 con tipos, líneas de 100 como máximo y finales de línea LF.
-- Los tests no salen a la red: usan `respx`, carpetas temporales y las ayudas de
+- Los tests no salen a la red: usan `respx`, `moto` para AWS, carpetas temporales y las ayudas de
   `tests/ayudas.py`.
 - Commits estilo `feat: ...`, `docs: ...`, `chore: ...`.
 

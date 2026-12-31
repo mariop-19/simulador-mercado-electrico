@@ -28,6 +28,9 @@ class Ajustes(BaseSettings):
         data_dir: carpeta donde se guardan los datos descargados (``DATA_DIR``).
         esios_token: token personal de la API de ESIOS (``ESIOS_TOKEN``). Vacío
             si no se ha configurado: solo lo necesita la ingesta de ESIOS.
+        tabla_precios: tabla de DynamoDB con los precios (``TABLA_PRECIOS``).
+        bucket_brutos: bucket de S3 con las respuestas en bruto (``BUCKET_BRUTOS``).
+            Vacíos si no se usa la nube: solo los necesita ``simulador.nube``.
     """
 
     model_config = SettingsConfigDict(
@@ -44,6 +47,8 @@ class Ajustes(BaseSettings):
     # usar el token hay que pedirlo a propósito con ``.get_secret_value()``, así
     # que no se cuela en un log por descuido.
     esios_token: SecretStr = SecretStr("")
+    tabla_precios: str = ""
+    bucket_brutos: str = ""
 
 
 class ErrorDeConfiguracion(Exception):

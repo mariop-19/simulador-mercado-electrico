@@ -324,11 +324,18 @@ class ClienteESIOS:
                 cliente propio.
 
         Raises:
-            ValueError: si el token está vacío. Es un error de configuración, y
-                conviene verlo antes de gastar una petición en un 401.
+            ValueError: si el token está vacío o tiene caracteres que no caben en
+                una cabecera. Es un error de configuración, y conviene verlo
+                antes de gastar una petición en un 401.
         """
-        if not token.strip():
+        # Un salto de línea al final es lo típico al pegarlo o guardarlo.
+        token = token.strip()
+        if not token:
             raise ValueError("Falta el token de ESIOS: pon ESIOS_TOKEN en .env (mira .env.example)")
+        # Si se dejara pasar, httpx fallaría con un mensaje que copia la cabecera
+        # entera, y el token acabaría en el log. El de aquí no lo enseña.
+        if not (token.isascii() and token.isprintable()):
+            raise ValueError("El token de ESIOS tiene caracteres no válidos: vuelve a copiarlo")
         # El token se guarda para mandarlo en cada petición. No se escribe en
         # ningún log ni se mete en la URL, que suele acabar en los registros del
         # servidor y en el historial del terminal.
@@ -413,7 +420,7 @@ class ClienteESIOS:
 
         Raises:
             ValueError: si el tramo está al revés o pasa de ``DIAS_MAXIMOS_POR_PETICION``.
-            ErrorESIOS: si la API responde con un código de error.
+            ErrorESIOS: si no se puede conectar o la API responde con un código de error.
         """
         if hasta < desde:
             raise ValueError(f"hasta ({hasta}) es anterior a desde ({desde})")
@@ -432,9 +439,7 @@ class ClienteESIOS:
             # Fija el idioma de los nombres de zona, que es como se eligen.
             "locale": "es",
         }
-        respuesta = self._http.get(
-            f"{RUTA_INDICADORES}/{indicador}", params=parametros, headers=self._cabeceras
-        )
+        respuesta = self._pedir(f"{RUTA_INDICADORES}/{indicador}", parametros)
         if respuesta.is_error:
             raise ErrorESIOS(_detalle_error(respuesta), status=respuesta.status_code)
         # Pasados unos 4 MB, ESIOS no responde con los datos: manda un 307 a un
@@ -468,9 +473,7 @@ class ClienteESIOS:
         Raises:
             ErrorESIOS: si la API falla o la respuesta no tiene la forma esperada.
         """
-        respuesta = self._http.get(
-            RUTA_INDICADORES, params={"locale": "es"}, headers=self._cabeceras
-        )
+        respuesta = self._pedir(RUTA_INDICADORES, {"locale": "es"})
         if respuesta.is_error:
             raise ErrorESIOS(_detalle_error(respuesta), status=respuesta.status_code)
         try:
@@ -478,6 +481,19 @@ class ClienteESIOS:
             return [(str(i["id"]), i["name"]) for i in cuerpo["indicators"]]
         except (ValueError, KeyError, TypeError) as error:
             raise ErrorESIOS(f"Catálogo con formato inesperado: {error}") from error
+
+    def _pedir(self, ruta: str, parametros: dict[str, str]) -> httpx.Response:
+        """Un ``GET`` con el token. Un fallo de conexión sale como ``ErrorESIOS``.
+
+        Así una espera agotada se anota y se vuelve a intentar en la siguiente
+        ejecución, como cualquier otro fallo de ESIOS, en vez de cortar la descarga.
+        """
+        try:
+            return self._http.get(ruta, params=parametros, headers=self._cabeceras)
+        except httpx.RequestError as error:
+            # Solo el tipo, y ``from None``: el mensaje de httpx puede copiar la
+            # cabecera del token.
+            raise ErrorESIOS(f"No se pudo conectar con ESIOS ({type(error).__name__})") from None
 
 
 # --- Funciones auxiliares ---------------------------------------------------

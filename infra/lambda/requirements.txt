@@ -1,0 +1,26 @@
+# Lo que va dentro del zip de la Lambda de ingesta (ADR-0010), con las versiones
+# fijas para que dos construcciones del mismo commit lleven lo mismo.
+#
+# Es una lista aparte de pyproject.toml porque aquello instala pandas y pyarrow, que
+# no caben. Las cuatro primeras son las que usa el codigo; el resto, las suyas. Se
+# instalan sin resolver dependencias, asi que si una version nueva pide otra
+# libreria hay que anadirla aqui: lo avisan los tests y el job «paquete» de la CI.
+boto3==1.45.11
+httpx==0.29.0
+pydantic==2.14.4
+tzdata==2026.6
+
+annotated-types==0.9.0
+anyio==4.17.0
+botocore==1.45.11
+certifi==2026.11.20
+h11==0.16.0
+httpcore==1.0.9
+idna==3.22
+jmespath==1.1.0
+pydantic-core==2.50.5
+python-dateutil==4.0.0
+s3transfer==0.19.5
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+urllib3==2.8.1
